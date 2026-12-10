@@ -1,0 +1,401 @@
+@import "tailwindcss";
+
+/*
+ * Abonman — Night Floodlight / Stadyum Gece Design System
+ * Dark-first Operate palette with clean "Maç Programı" light mode via [data-theme="light"].
+ */
+
+/* Gate all Tailwind hover: utilities behind hover-capable fine pointers (mobile-native rule #1) */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-ground: #0b0f0d;
+  --bg-surface: #121916;
+  --bg-surface-2: #19231e;
+  --bg-surface-3: #223029;
+  --bg-overlay: rgba(6, 9, 8, 0.72);
+
+  /* Borders */
+  --border-hairline: rgba(232, 245, 237, 0.09);
+  --border-strong: rgba(232, 245, 237, 0.17);
+
+  /* Ink */
+  --ink-primary: #f2f6f3;
+  --ink-secondary: #a4b5ac;
+  --ink-muted: #6e8277;
+
+  /* Floodlight Lime Accent */
+  --accent: #b8f838;
+  --accent-hover: #c7fa5e;
+  --accent-active: #a3e425;
+  --accent-ink: #0b0f0d;
+  --accent-subtle: rgba(184, 248, 56, 0.12);
+  --accent-border: rgba(184, 248, 56, 0.3);
+
+  /* Semantic Status */
+  --status-waitlist: #f5a623;
+  --status-waitlist-subtle: rgba(245, 166, 35, 0.14);
+  --status-waitlist-border: rgba(245, 166, 35, 0.32);
+
+  --status-danger: #f05252;
+  --status-danger-subtle: rgba(240, 82, 82, 0.14);
+  --status-danger-border: rgba(240, 82, 82, 0.32);
+
+  --status-success: #34d399;
+  --status-success-subtle: rgba(52, 211, 153, 0.14);
+  --status-success-border: rgba(52, 211, 153, 0.3);
+
+  --status-info: #56b4e9;
+  --status-info-subtle: rgba(86, 180, 233, 0.14);
+  --status-info-border: rgba(86, 180, 233, 0.3);
+
+  /* Radii */
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-sheet: 20px;
+
+  /* Floating Layer Elevation (only overlays/sheets/toasts) */
+  --shadow-floating: 0 18px 42px -12px rgba(0, 0, 0, 0.68), 0 4px 12px -2px rgba(0, 0, 0, 0.42);
+  --shadow-toast: 0 10px 28px -8px rgba(0, 0, 0, 0.6);
+
+  /* Motion (emil-design-eng curves) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Layout metrics */
+  --mobile-nav-height: 64px;
+  --sidebar-width: 248px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces — "Maç Programı" warm chalk & forest ink */
+  --bg-ground: #f5f6f2;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #ecefe8;
+  --bg-surface-3: #e0e6da;
+  --bg-overlay: rgba(12, 22, 16, 0.48);
+
+  /* Borders */
+  --border-hairline: rgba(16, 30, 22, 0.1);
+  --border-strong: rgba(16, 30, 22, 0.2);
+
+  /* Ink */
+  --ink-primary: #101a14;
+  --ink-secondary: #43564b;
+  --ink-muted: #5d7065;
+
+  /* Pitch Pine Primary Accent (high contrast on chalk) */
+  --accent: #1e6b38;
+  --accent-hover: #17572d;
+  --accent-active: #124624;
+  --accent-ink: #f6faf7;
+  --accent-subtle: rgba(30, 107, 56, 0.1);
+  --accent-border: rgba(30, 107, 56, 0.28);
+
+  /* Semantic Status (AA+ on warm chalk) */
+  --status-waitlist: #ad6600;
+  --status-waitlist-subtle: rgba(173, 102, 0, 0.12);
+  --status-waitlist-border: rgba(173, 102, 0, 0.28);
+
+  --status-danger: #c62828;
+  --status-danger-subtle: rgba(198, 40, 40, 0.11);
+  --status-danger-border: rgba(198, 40, 40, 0.28);
+
+  --status-success: #157a4b;
+  --status-success-subtle: rgba(21, 122, 75, 0.12);
+  --status-success-border: rgba(21, 122, 75, 0.28);
+
+  --status-info: #0e6b9e;
+  --status-info-subtle: rgba(14, 107, 158, 0.12);
+  --status-info-border: rgba(14, 107, 158, 0.28);
+
+  --shadow-floating: 0 20px 44px -14px rgba(16, 26, 20, 0.22), 0 4px 12px -2px rgba(16, 26, 20, 0.08);
+  --shadow-toast: 0 12px 28px -8px rgba(16, 26, 20, 0.18);
+}
+
+@theme inline {
+  /* Fonts */
+  --font-sans: var(--font-golos), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-barlow), ui-sans-serif, system-ui, sans-serif;
+
+  /* Colors */
+  --color-ground: var(--bg-ground);
+  --color-surface: var(--bg-surface);
+  --color-surface-2: var(--bg-surface-2);
+  --color-surface-3: var(--bg-surface-3);
+  --color-overlay: var(--bg-overlay);
+
+  --color-hairline: var(--border-hairline);
+  --color-strong: var(--border-strong);
+
+  --color-ink: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-active: var(--accent-active);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-border: var(--accent-border);
+
+  --color-waitlist: var(--status-waitlist);
+  --color-waitlist-subtle: var(--status-waitlist-subtle);
+  --color-waitlist-border: var(--status-waitlist-border);
+
+  --color-danger: var(--status-danger);
+  --color-danger-subtle: var(--status-danger-subtle);
+  --color-danger-border: var(--status-danger-border);
+
+  --color-success: var(--status-success);
+  --color-success-subtle: var(--status-success-subtle);
+  --color-success-border: var(--status-success-border);
+
+  --color-info: var(--status-info);
+  --color-info-subtle: var(--status-info-subtle);
+  --color-info-border: var(--status-info-border);
+
+  /* Radii */
+  --radius-card: var(--radius-card);
+  --radius-control: var(--radius-control);
+  --radius-sheet: var(--radius-sheet);
+
+  /* Shadows */
+  --shadow-floating: var(--shadow-floating);
+  --shadow-toast: var(--shadow-toast);
+
+  /* Easing */
+  --ease-out-expo: var(--ease-out);
+  --ease-in-out-expo: var(--ease-in-out);
+  --ease-drawer: var(--ease-drawer);
+}
+
+/* ============================================================================
+ * Mobile-Native Platform Baseline (emilkowalski/mobile-native)
+ * ============================================================================ */
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  background-color: var(--bg-ground);
+  color: var(--ink-primary);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  min-height: 100dvh;
+  background-color: var(--bg-ground);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  overscroll-behavior: none;
+  caret-color: var(--accent);
+}
+
+/* Prevent iOS Safari auto-zoom on form controls (Hard Rule 4: never disable pinch zoom) */
+input,
+textarea,
+select {
+  font-size: 16px;
+}
+
+/* Eliminate 300ms double-tap click delay on interactive controls */
+button,
+a,
+[role="button"],
+[role="tab"],
+[role="switch"],
+summary {
+  touch-action: manipulation;
+}
+
+/* Prevent accidental text selection & iOS callout on controls (never on body!) */
+button,
+[role="button"],
+[role="tab"],
+[role="switch"],
+.control-noselect {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ============================================================================
+ * Browser Surfaces (craft-floor: selection, focus rings, scrollbars, numerals)
+ * ============================================================================ */
+
+::selection {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-scoreboard {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* Scrollable containers (sheets, sidebars, tables) isolate bounce */
+.scroll-contain {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Subtle themed scrollbars on fine-pointer desktop */
+@media (pointer: fine) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--border-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+/* ============================================================================
+ * Tactile Press & Motion Primitives (emil-design-eng)
+ * ============================================================================ */
+
+.pressable {
+  transition:
+    transform 130ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.pressable:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.97);
+}
+
+/* Safe area padding helpers */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pl-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+.pr-safe {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Skeleton shimmer */
+@keyframes abonman-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-pulse {
+  background: linear-gradient(
+    90deg,
+    var(--bg-surface-2) 25%,
+    var(--bg-surface-3) 50%,
+    var(--bg-surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: abonman-shimmer 1.6s linear infinite;
+}
+
+/* Dialog / Bottom Sheet transitions */
+.overlay-backdrop {
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.overlay-backdrop[data-state="open"] {
+  opacity: 1;
+}
+
+.sheet-panel {
+  transform: translateY(100%);
+  opacity: 0.96;
+  transition:
+    transform 280ms var(--ease-drawer),
+    opacity 200ms var(--ease-out);
+}
+
+.sheet-panel[data-state="open"] {
+  transform: translateY(0);
+  opacity: 1;
+}
+
+.dialog-panel {
+  transform: scale(0.96);
+  opacity: 0;
+  transition:
+    transform 220ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+
+.dialog-panel[data-state="open"] {
+  transform: scale(1);
+  opacity: 1;
+}
+
+/* Reduced motion: remove movement/scale while preserving subtle opacity/color cues */
+@media (prefers-reduced-motion: reduce) {
+  .pressable:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: none;
+  }
+
+  .sheet-panel,
+  .dialog-panel {
+    transform: none;
+    transition: opacity 150ms ease;
+  }
+
+  .skeleton-pulse {
+    animation: none;
+  }
+}
