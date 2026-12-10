@@ -65,7 +65,7 @@ function WelcomeGate({
         <ThemeToggle variant="icon" className="h-9 w-9" />
       </header>
 
-      <div className="mx-auto flex w-full max-w-3xl flex-1 items-center px-4 py-8 sm:px-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-8 sm:px-6">
         <section className="w-full rounded-card border border-hairline bg-surface p-6 sm:p-8">
           <div className="space-y-2.5">
             <h1 className="font-scoreboard text-3xl font-bold uppercase tracking-tight text-ink sm:text-4xl">
@@ -169,6 +169,19 @@ function WelcomeGate({
             </div>
           </dl>
         </section>
+
+        <footer className="mt-6 flex items-center justify-center gap-3 text-xs text-ink-muted">
+          <Link href="/gizlilik" className="hover:text-ink-secondary underline">
+            Gizlilik Politikası
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link
+            href="/kullanim-sartlari"
+            className="hover:text-ink-secondary underline"
+          >
+            Kullanım Şartları
+          </Link>
+        </footer>
       </div>
     </AppShell>
   );

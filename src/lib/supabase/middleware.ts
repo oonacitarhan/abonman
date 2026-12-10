@@ -12,6 +12,8 @@ const PUBLIC_EXACT_ROUTES = new Set([
   "/",
   "/giris",
   "/kayit",
+  "/gizlilik",
+  "/kullanim-sartlari",
   "/manifest.webmanifest",
   "/sw.js",
   "/favicon.ico",

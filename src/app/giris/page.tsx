@@ -54,6 +54,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           requiresBootstrap={status?.requires_bootstrap ?? false}
           groupName={status?.group?.name ?? null}
         />
+        <footer className="mt-6 flex items-center justify-center gap-3 text-xs text-ink-muted">
+          <Link href="/gizlilik" className="hover:text-ink-secondary underline">
+            Gizlilik Politikası
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link
+            href="/kullanim-sartlari"
+            className="hover:text-ink-secondary underline"
+          >
+            Kullanım Şartları
+          </Link>
+        </footer>
       </main>
     </div>
   );
