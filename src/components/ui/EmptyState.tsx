@@ -7,6 +7,7 @@ export interface EmptyStateProps {
   description: string;
   action?: React.ReactNode;
   secondaryAction?: React.ReactNode;
+  borderless?: boolean;
   className?: string;
 }
 
@@ -16,12 +17,16 @@ export function EmptyState({
   description,
   action,
   secondaryAction,
+  borderless = false,
   className,
 }: EmptyStateProps) {
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center rounded-card border border-hairline bg-surface px-6 py-10 text-center",
+        "flex flex-col items-center justify-center text-center",
+        borderless
+          ? "px-4 py-8"
+          : "rounded-card border border-hairline bg-surface px-6 py-10",
         className
       )}
     >

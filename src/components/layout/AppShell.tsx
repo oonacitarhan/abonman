@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, CalendarDays, User, Users } from "lucide-react";
+import { BarChart3, CalendarDays, Shield, User, Users } from "lucide-react";
 import { cn, getInitials } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
@@ -94,6 +94,9 @@ export interface AppShellUser {
   displayName: string;
   position?: string | null;
   roleLabel?: string | null;
+  role?: "owner" | "admin" | "member" | null;
+  isAdmin?: boolean;
+  avatarUrl?: string | null;
 }
 
 export interface AppShellProps {
@@ -102,6 +105,7 @@ export interface AppShellProps {
   pageTitle?: string;
   headerAction?: React.ReactNode;
   user?: AppShellUser | null;
+  isAdmin?: boolean;
   hideNav?: boolean;
   className?: string;
 }
@@ -112,10 +116,19 @@ export function AppShell({
   pageTitle,
   headerAction,
   user,
+  isAdmin,
   hideNav = false,
   className,
 }: AppShellProps) {
   const pathname = usePathname() ?? "/";
+  const showAdminShortcut = Boolean(
+    isAdmin ||
+      user?.isAdmin ||
+      user?.role === "owner" ||
+      user?.role === "admin"
+  );
+  const isAdminRoute =
+    pathname === "/yonetim" || pathname.startsWith("/yonetim/");
 
   if (hideNav) {
     return (
@@ -147,7 +160,11 @@ export function AppShell({
         <nav className="scroll-contain flex-1 overflow-y-auto px-3 py-4">
           <ul className="space-y-1">
             {PRIMARY_NAV_ITEMS.map((item) => {
-              const active = isNavItemActive(pathname, item);
+              // On desktop, keep Profil and Yönetim distinctly highlighted
+              const active =
+                item.href === "/profil" && showAdminShortcut
+                  ? pathname === "/profil" || pathname.startsWith("/profil/")
+                  : isNavItemActive(pathname, item);
               const Icon = item.icon;
               return (
                 <li key={item.href}>
@@ -168,6 +185,29 @@ export function AppShell({
               );
             })}
           </ul>
+
+          {showAdminShortcut && (
+            <div className="mt-4 border-t border-hairline pt-4">
+              <Link
+                href="/yonetim"
+                aria-current={isAdminRoute ? "page" : undefined}
+                className={cn(
+                  "pressable flex h-11 items-center justify-between gap-2 rounded-control border px-3.5 text-[15px] font-medium",
+                  isAdminRoute
+                    ? "border-accent-border bg-accent-subtle text-accent"
+                    : "border-transparent text-ink-secondary hover:bg-surface-2 hover:text-ink"
+                )}
+              >
+                <span className="flex items-center gap-3">
+                  <Shield className="h-[18px] w-[18px] shrink-0" aria-hidden />
+                  <span>Yönetim</span>
+                </span>
+                <span className="rounded-full border border-accent-border bg-accent-subtle px-2 py-0.5 text-[10px] font-semibold text-accent">
+                  Yetkili
+                </span>
+              </Link>
+            </div>
+          )}
         </nav>
 
         <div className="border-t border-hairline p-4 space-y-3">
@@ -176,8 +216,17 @@ export function AppShell({
               href="/profil"
               className="pressable flex items-center gap-3 rounded-control border border-hairline bg-surface-2 px-3 py-2.5 hover:border-strong"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-3 text-xs font-semibold text-ink">
-                {getInitials(user.displayName)}
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-3 text-xs font-semibold text-ink">
+                {user.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.displayName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  getInitials(user.displayName)
+                )}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium text-ink">
@@ -211,6 +260,21 @@ export function AppShell({
             </Link>
             <div className="flex items-center gap-2">
               {headerAction}
+              {showAdminShortcut && (
+                <Link
+                  href="/yonetim"
+                  aria-label="Yönetim Paneli"
+                  className={cn(
+                    "pressable inline-flex h-9 items-center gap-1.5 rounded-control border px-2.5 text-xs font-semibold",
+                    isAdminRoute
+                      ? "border-accent-border bg-accent-subtle text-accent"
+                      : "border-hairline bg-surface-2 text-ink-secondary hover:border-strong hover:text-ink"
+                  )}
+                >
+                  <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="hidden xs:inline sm:inline">Yönetim</span>
+                </Link>
+              )}
               <ThemeToggle variant="icon" className="h-9 w-9" />
             </div>
           </div>

@@ -1,14 +1,12 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import type { Database } from "./database.types";
 
 type CookieToSet = {
   name: string;
   value: string;
   options: CookieOptions;
 };
-
-// TODO(phase-2): wire strict Database generic once supabase-backend lands database.types.ts
-// import type { Database } from "./database.types";
 
 const PUBLIC_EXACT_ROUTES = new Set([
   "/",
@@ -25,6 +23,7 @@ const PUBLIC_PREFIX_ROUTES = [
   "/giris/",
   "/kayit/",
   "/davet/",
+  "/mac/",
   "/auth/",
   "/api/og/",
   "/icons/",
@@ -59,7 +58,7 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
-  const supabase = createServerClient(url, anonKey, {
+  const supabase = createServerClient<Database>(url, anonKey, {
     cookies: {
       getAll() {
         return request.cookies.getAll();

@@ -22,7 +22,7 @@
 | `--border-strong` | `rgba(232, 245, 237, 0.16)` | Focused borders, active dividers, control outlines |
 | `--ink-primary` | `#F2F6F3` | Primary chalk-white text (contrast > 16:1 on ground) |
 | `--ink-secondary` | `#A4B5AC` | Supporting metadata, labels, timestamps (contrast > 7.5:1) |
-| `--ink-muted` | `#6E8277` | Placeholders, disabled text, tertiary captions (≥4.5:1 on ground) |
+| `--ink-muted` | `#82968B` | Placeholders, disabled text, tertiary captions (≥5.0:1 on surface-2, ≥5.7:1 on surface) |
 | `--accent` | `#B8F838` | Floodlight lime — primary CTA, active nav, live fill bar |
 | `--accent-hover` | `#C7FA5E` | Pointer-fine hover state for primary action |
 | `--accent-ink` | `#0B0F0D` | High-contrast ink on `--accent` buttons/badges (> 14:1) |
@@ -67,7 +67,7 @@ Loaded via `next/font/google` with `subsets: ["latin", "latin-ext"]` for complet
 
 | Voice | Family | Weights | Usage |
 | :--- | :--- | :--- | :--- |
-| **UI Body & Controls** (`--font-sans`) | **Golos Text** | `400`, `500`, `600`, `700` | All body copy, navigation, buttons, form inputs, tables, labels, match details |
+| **UI Body & Controls** (`--font-sans`) | **Barlow** | `400`, `500`, `600`, `700` | All body copy, navigation, buttons, form inputs, tables, labels, match details (verified 2-component Turkish `ğ`/`Ğ` breve glyphs, harmonizes natively with Barlow Condensed) |
 | **Scoreboard & Display** (`--font-display`) | **Barlow Condensed** | `600`, `700`, `800` | Scoreboard numerals (`7 - 5`), `GEN` overall ratings, countdown digits, matchday hero titles ONLY — never in form labels, body paragraphs, or standard buttons |
 
 ### Type Discipline

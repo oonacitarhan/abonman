@@ -31,7 +31,7 @@
   /* Ink */
   --ink-primary: #f2f6f3;
   --ink-secondary: #a4b5ac;
-  --ink-muted: #6e8277;
+  --ink-muted: #82968b;
 
   /* Floodlight Lime Accent */
   --accent: #b8f838;
@@ -127,8 +127,8 @@
 
 @theme inline {
   /* Fonts */
-  --font-sans: var(--font-golos), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: var(--font-barlow), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-barlow-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-barlow-condensed), ui-sans-serif, system-ui, sans-serif;
 
   /* Colors */
   --color-ground: var(--bg-ground);
@@ -204,6 +204,12 @@ body {
   font-family: var(--font-sans);
   overscroll-behavior: none;
   caret-color: var(--accent);
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
 }
 
 /* Prevent iOS Safari auto-zoom on form controls (Hard Rule 4: never disable pinch zoom) */

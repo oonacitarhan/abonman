@@ -1,15 +1,13 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import type { Database } from "./database.types";
 
 type CookieToSet = {
   name: string;
   value: string;
   options: CookieOptions;
 };
-
-// TODO(phase-2): wire strict Database generic once supabase-backend lands database.types.ts
-// import type { Database } from "./database.types";
 
 export async function createClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -23,7 +21,7 @@ export async function createClient() {
 
   const cookieStore = await cookies();
 
-  return createServerClient(url, anonKey, {
+  return createServerClient<Database>(url, anonKey, {
     cookies: {
       getAll() {
         return cookieStore.getAll();
@@ -56,7 +54,7 @@ export function createAdminClient() {
     );
   }
 
-  return createSupabaseJsClient(url, serviceKey, {
+  return createSupabaseJsClient<Database>(url, serviceKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,

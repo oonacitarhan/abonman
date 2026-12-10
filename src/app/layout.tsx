@@ -1,23 +1,42 @@
 import type { Metadata, Viewport } from "next";
-import { Barlow_Condensed, Golos_Text } from "next/font/google";
+import { Barlow, Barlow_Condensed } from "next/font/google";
 import { Providers } from "@/components/layout/Providers";
 import "./globals.css";
 
-const golosText = Golos_Text({
+const barlow = Barlow({
   subsets: ["latin", "latin-ext"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-golos",
+  variable: "--font-barlow-sans",
   display: "swap",
 });
 
 const barlowCondensed = Barlow_Condensed({
   subsets: ["latin", "latin-ext"],
   weight: ["600", "700", "800"],
-  variable: "--font-barlow",
+  variable: "--font-barlow-condensed",
   display: "swap",
 });
 
+function resolveMetadataBase(): URL {
+  const explicit = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (explicit) {
+    try {
+      return new URL(explicit);
+    } catch {
+      // Fallback below
+    }
+  }
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    return new URL(
+      vercelUrl.startsWith("http") ? vercelUrl : `https://${vercelUrl}`
+    );
+  }
+  return new URL("http://localhost:3000");
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
   title: {
     default: "Abonman — Halı Saha Kadrosu",
     template: "%s · Abonman",
@@ -73,7 +92,7 @@ export default function RootLayout({
     <html
       lang="tr"
       suppressHydrationWarning
-      className={`${golosText.variable} ${barlowCondensed.variable}`}
+      className={`${barlow.variable} ${barlowCondensed.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />

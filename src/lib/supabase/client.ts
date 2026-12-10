@@ -1,7 +1,5 @@
 import { createBrowserClient } from "@supabase/ssr";
-
-// TODO(phase-2): wire strict Database generic once supabase-backend lands database.types.ts
-// import type { Database } from "./database.types";
+import type { Database } from "./database.types";
 
 export function createClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -13,5 +11,5 @@ export function createClient() {
     );
   }
 
-  return createBrowserClient(url, anonKey);
+  return createBrowserClient<Database>(url, anonKey);
 }
