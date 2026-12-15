@@ -46,10 +46,19 @@ For an actual iPhone, open `ios/Runner.xcworkspace` in Xcode. Choose Runner → 
 
 ```sh
 flutter build ios --simulator --dart-define-from-file=.env
-flutter build ipa --release --dart-define-from-file=.env
 ```
 
-The first command checks a simulator build. The second needs distribution signing and produces an archive and IPA for TestFlight. Neither an Apple account nor a signing identity should be shared in .env.
+This command checks a simulator build.
+
+#### TestFlight
+
+Signing stays local. Copy `ios/Flutter/Signing.xcconfig.example` to `ios/Flutter/Signing.xcconfig`, which Git ignores, and set `DEVELOPMENT_TEAM`. Create the app in App Store Connect with the bundle identifier **app.abonman.mobile**. Then raise the build number for every upload and build the IPA:
+
+```sh
+flutter build ipa --release --dart-define-from-file=.env --export-options-plist=ios/ExportOptions.plist --build-number=2
+```
+
+Automatic signing creates the distribution certificate and profile on the first run. Upload `build/ios/ipa/*.ipa` with the Transporter app, or open `build/ios/archive/Runner.xcarchive` and choose Distribute App → App Store Connect in Xcode. `ITSAppUsesNonExemptEncryption` is false because the app only uses standard HTTPS. Never share an Apple account or a signing identity in .env.
 
 ### Android
 
@@ -63,7 +72,7 @@ The test APK is in `build/app/outputs/flutter-apk/app-debug.apk`. For Play distr
 
 ## First group
 
-Select **Yeni hesap oluştur**, enter your name and username or email, then choose **Davetim yok, grup kuracağım**. Choose a group name and a password. The first member of that group becomes its owner. Share the invitation from **Profil → Yönetim paneli**. A player who already has an account can join from **Profil → Gruplarım**. Both the plain invitation code and an Abonman invitation link work. Match times are Turkish local time.
+Select **Yeni hesap oluştur**, enter your name and username or email, then choose **Davetim yok, grup kuracağım**. The invitation code is optional. Without one the account opens with no group and can join later. Choose a group name and a password. The first member of that group becomes its owner. Share the invitation from **Profil → Yönetim paneli**. A player who already has an account can join from **Profil → Gruplarım**. Both the plain invitation code and an Abonman invitation link work. Match times are Turkish local time.
 
 After signup, choose at least one position and your preferred foot. Your first selection is your main position. A shirt number and photo are optional. Change these later from **Profil → Düzenle** or **Profil → Profil fotoğrafı**.
 
@@ -71,7 +80,7 @@ Owners and admins create or edit seasons in **Profil → Yönetim paneli → Sez
 
 ## Backend maintainers only
 
-Existing mobile clients need only the configured project. For a **new empty project** apply migrations 0001–0014 in order using the Supabase CLI, then deploy the functions from the repository root.
+Existing mobile clients need only the configured project. For a **new empty project** apply migrations 0001–0015 in order using the Supabase CLI, then deploy the functions from the repository root.
 
 ```sh
 supabase login
