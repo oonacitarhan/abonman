@@ -45,7 +45,7 @@ flutter run -d chrome --dart-define-from-file=.env
 flutter build web --release --no-web-resources-cdn --web-content-hash --dart-define-from-file=.env
 ```
 
-The Vercel project **abonman** uses `vercel.json` and `tool/build_web.sh` to build the pinned Flutter release and serve only `build/web`. Configure the three public app values above in Vercel project settings. Keep the shared file out of Git. The production origin is `https://abonman.vercel.app`. The account functions accept that origin and HTTP localhost development servers. Preview domains need explicit approval in `supabase/functions/_shared/cors.ts` before testing username login, signup or account deletion there.
+The Vercel project **abonman** deploys pushes to `main` at [abonman.vercel.app](https://abonman.vercel.app). It uses `vercel.json` and `tool/build_web.sh` to build the pinned Flutter release and serve only `build/web`. Configure the three public app values above in Vercel project settings. Keep the shared file out of Git. The account functions accept the production origin and HTTP localhost development servers. Preview domains need explicit approval in `supabase/functions/_shared/cors.ts` before testing username login, signup or account deletion there.
 
 Shared links use `/davet/CODE` and `/mac/UUID`. A direct visit or refresh loads Flutter. Players can paste the same invitation code in the mobile app. Old `abonman://` links still work on installed devices.
 
@@ -103,9 +103,10 @@ Registration signs players in immediately without verifying email ownership. Tre
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test
-flutter test --platform chrome --dart-define-from-file=.env test/web_test.dart
 deno test supabase/tests/cors_test.ts
 ```
+
+For browser tests, run `flutter test --platform chrome --dart-define-from-file=.env test/web_test.dart`. On Windows, Flutter 3.50.3's test server can return 404 for CanvasKit and stall before the tests start. If this happens, use the Chrome run command above. Check that an invitation opens registration with the code filled in when signed out. After signing in, resize the window and check that **Kadro** opens from both the sidebar and the bottom tabs.
 
 Optional isolated PostgreSQL tests use Node.js and a disposable PGlite database. No live data or user credentials are needed.
 
@@ -114,4 +115,4 @@ npm install --prefix supabase/tests --no-save --no-package-lock @electric-sql/pg
 node --test supabase/tests/match-flow.test.cjs
 ```
 
-Before releases, test two devices with different accounts in a private group. Fill a 3v3, join as seventh player, withdraw a starter and check the promotion. Check team swaps, results, anonymous voting, image sharing, photo permissions and session persistence on both platforms.
+Before releases, test two devices with different accounts in a private group. Fill a 3v3, join as seventh player, withdraw a starter and check the promotion. Check team swaps, results, anonymous voting, image sharing, photo permissions and session persistence on Android, iOS and web.

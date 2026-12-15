@@ -389,9 +389,14 @@ class _WebMenu extends StatelessWidget {
           children: [
             Image.asset('assets/mark.png', width: 40, height: 40),
             const SizedBox(width: 10),
-            const Text(
-              'Abonman',
-              style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
+            const Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Abonman',
+                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
+                ),
+              ),
             ),
           ],
         ),

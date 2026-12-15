@@ -4,6 +4,13 @@ import 'package:abonman/main.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 
+void setViewport(WidgetTester tester, Size size) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
 void main() {
   test('Native and web links only accept an invite or match identifier', () {
     const id = '75a81d20-d975-4df4-9b4b-660c60342388';
@@ -34,8 +41,7 @@ void main() {
   testWidgets('Browser sign-in accepts Enter and pre-fills a group link', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(1366, 768));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    setViewport(tester, const Size(1366, 768));
     await tester.pumpWidget(
       MaterialApp(theme: abonmanTheme(Brightness.dark), home: const AuthPage()),
     );
@@ -61,9 +67,8 @@ void main() {
     tester,
   ) async {
     var tab = 0;
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    for (final width in [1280.0, 390.0]) {
-      await tester.binding.setSurfaceSize(Size(width, 800));
+    for (final width in [1280.0, 900.0, 899.0, 390.0]) {
+      setViewport(tester, Size(width, 800));
       await tester.pumpWidget(
         MaterialApp(
           theme: abonmanTheme(Brightness.dark),
@@ -76,8 +81,12 @@ void main() {
       );
       await tester.pump();
       expect(
+        MediaQuery.sizeOf(tester.element(find.byType(AppNavigation))).width,
+        width,
+      );
+      expect(
         find.byType(TabStrip),
-        kIsWeb && width > 900 ? findsNothing : findsOneWidget,
+        kIsWeb && width >= 900 ? findsNothing : findsOneWidget,
       );
       for (final (name, _) in TabStrip.tabs) {
         expect(find.text(name), findsWidgets);
