@@ -74,6 +74,11 @@ void main() {
     );
     expect(inviteCode(' a1b2c3d4 '), 'A1B2C3D4');
   });
+  test('Shared invitations lead with the code and round-trip the link', () {
+    final text = inviteMessage('Salı Maçı', 'A1B2C3D4');
+    expect(text.split('\n')[1], 'Davet kodun: A1B2C3D4');
+    expect(inviteCode(text.split(' ').last), 'A1B2C3D4');
+  });
   testWidgets(
     'Sign-in validation and group creation are reachable on a phone',
     (tester) async {
@@ -90,6 +95,7 @@ void main() {
       );
       await tester.tap(find.text('Yeni hesap oluştur'));
       await tester.pumpAndSettle();
+      expect(find.text('Davet kodu (isteğe bağlı)'), findsOneWidget);
       await tester.tap(find.text('Davetim yok, grup kuracağım'));
       await tester.pumpAndSettle();
       expect(find.text('Yeni grubun adı'), findsOneWidget);

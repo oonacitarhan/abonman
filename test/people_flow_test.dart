@@ -61,6 +61,7 @@ void main() {
   Widget page(Widget child) => Preferences(
     groups: [club.group],
     select: (_) async {},
+    refresh: () async {},
     theme: (_) {},
     child: ClubScope(
       club: club,

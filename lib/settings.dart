@@ -6,10 +6,12 @@ class Preferences extends InheritedWidget {
     required super.child,
     required this.groups,
     required this.select,
+    required this.refresh,
     required this.theme,
   });
   final List<Json> groups;
   final Future<void> Function(String groupId) select;
+  final Future<void> Function() refresh;
   final ValueChanged<bool> theme;
   static Preferences of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<Preferences>()!;
@@ -36,7 +38,10 @@ class GroupPicker extends StatelessWidget {
     title: const Text('Gruplarım'),
     subtitle: Text(context.club.name),
     trailing: const Icon(LucideIcons.chevronRight, size: 18),
-    onTap: () => sheet(context, const Groups()),
+    onTap: () {
+      Preferences.of(context).refresh();
+      sheet(context, const Groups());
+    },
   );
 }
 
@@ -157,3 +162,12 @@ String inviteCode(String input) {
   }
   return value.toUpperCase();
 }
+
+/// Custom links only open an installed app, so the code always leads.
+String inviteMessage(String group, String code) => [
+  'Abonman’da $group grubuna katıl.',
+  'Davet kodun: $code',
+  '',
+  'Abonman’ı yükle. Hesap oluştururken ya da Profil → Gruplarım’da bu kodu gir.',
+  'Uygulama yüklüyse bu bağlantı doğrudan açar: ${appUrl}davet/$code',
+].join('\n');
