@@ -49,6 +49,8 @@ The Vercel project **abonman** deploys pushes to `main` at [abonman.vercel.app](
 
 Shared links use `/davet/CODE` and `/mac/UUID`. A direct visit or refresh loads Flutter. Players can paste the same invitation code in the mobile app. Old `abonman://` links still work on installed devices.
 
+Installed apps open these HTTPS links directly. On iOS this uses Universal Links: the `applinks:abonman.vercel.app` entitlement and `web/.well-known/apple-app-site-association` for team J6KMZQ3J2M. On Android it uses App Links: an `autoVerify` intent filter and `web/.well-known/assetlinks.json`. That file lists only the SHA-256 of one development debug key. Add the release and Google Play signing fingerprints before Play distribution. Each developer's debug fingerprint is needed for local verification. Without the app, links open the web app. If you change the domain or bundle identifier, update both files, the entitlement and the manifest.
+
 ### iPhone and iPad
 
 Use a Mac with Flutter, Xcode and its iOS platform installed. Resolve iOS entries from `flutter doctor -v`, including CocoaPods if requested. Deployment target is iOS 15. Start a simulator with `open -a Simulator`, then run the commands above.
@@ -104,7 +106,7 @@ supabase functions deploy delete-account
 
 Before updating an existing project compare migration history by name and SQL. The hosted project's original migration IDs are timestamps while repository files use sequential prefixes. Avoid replaying earlier migrations. The Edge runtime supplies SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY. Public sign-in and registration validate requests and apply rate limits server-side. Account deletion verifies both the bearer session and password. Group ownership must be transferred before deleting an owner who still has other members.
 
-Registration signs players in immediately without verifying email ownership. Treat email as a login identifier. Before broader distribution review signup abuse controls and privacy. HTTPS links open the web app. Native push and automatic handoff to installed apps need additional platform configuration. Realtime currently updates the open app.
+Registration signs players in immediately without verifying email ownership. Treat email as a login identifier. Before broader distribution review signup abuse controls and privacy. HTTPS links open the installed app or else the web app. Native push needs additional platform configuration. Realtime currently updates the open app.
 
 ## Verification
 

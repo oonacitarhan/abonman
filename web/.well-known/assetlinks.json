@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.abonman.mobile",
+      "sha256_cert_fingerprints": [
+        "01:04:6D:92:2B:9F:AA:CB:C6:2B:03:A6:07:71:5D:25:9F:34:43:F7:CF:6D:C8:78:3E:78:A1:58:D9:F6:AA:BD"
+      ]
+    }
+  }
+]
