@@ -11,10 +11,10 @@ set -euo pipefail
 }
 
 version=3.50.3
-sdk="$PWD/node_modules/.cache/flutter-$version"
-if [[ ! -x "$sdk/bin/flutter" ]]; then
-  git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$sdk"
-fi
+# Flutter reads its engine revision from the Git index. Vercel's restored
+# node_modules cache can omit that metadata, so use a fresh checkout per build.
+sdk="$(mktemp -d)"
+git clone --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$sdk"
 export PATH="$sdk/bin:$PATH"
 export FLUTTER_SUPPRESS_ANALYTICS=true
 flutter pub get --enforce-lockfile
