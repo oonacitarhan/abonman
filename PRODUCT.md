@@ -4,7 +4,7 @@ Abonman is a Turkish-language Flutter app for private amateur football groups on
 
 ## First use
 
-Register with a display name, password, and a username, email address or both. Enter an invitation code, paste a link, or create a new group. Existing players can switch groups or start another from Profil → Gruplarım. Keep group permissions and results separate. Turkish wall-clock time determines match and registration times.
+Register with a display name, password, and a username, email address or both. Enter an invitation code, paste a link, create a new group, or skip this step and join later with a code. Existing players can switch groups or start another from Profil → Gruplarım. Keep group permissions and results separate. Turkish wall-clock time determines match and registration times.
 
 After registration each player selects their positions and preferred foot. The first position is primary. A shirt number from 1 to 99 and a profile photo are optional. Setup belongs to the account and resumes on the next sign-in if unfinished.
 

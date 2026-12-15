@@ -388,7 +388,10 @@ class _MatchCardState extends State<MatchCard> {
                     ? (self?['slot_type'] == 'gk'
                           ? 'Kaleci olarak kadrodasın'
                           : 'Asil kadrodasın')
-                    : 'Yedek #${m.position(club.memberId)}',
+                    : switch (m.position(club.memberId)) {
+                        final int place => 'Yedek #$place',
+                        null => 'Yedek sırasındasın',
+                      },
                 style: TextStyle(
                   color: main ? c.success : c.warning,
                   fontWeight: FontWeight.w600,

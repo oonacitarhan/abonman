@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import 'core.dart';
+import 'settings.dart';
 
 part 'management/defaults.dart';
 part 'management/members.dart';
@@ -173,7 +174,7 @@ class _AdminPageState extends State<AdminPage> {
                           ? null
                           : () => shareText(
                               context,
-                              'Abonman’da ${club.name} grubuna katıl.\nDavet kodun $code\n${appUrl}davet/$code',
+                              inviteMessage(club.name, code),
                             ),
                     ),
                   ],

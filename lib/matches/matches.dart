@@ -10,7 +10,7 @@ import 'registration.dart';
 const _details = '*,venues(name,maps_url),seasons(name)';
 const _member =
     'group_members(id,user_id,is_guest,guest_name,guest_position,profiles(display_name,avatar_url,primary_position,secondary_position,positions,username,shirt_number))';
-const _roster = 'match_registrations(*,$_member)';
+const _roster = 'match_registrations(*,waitlist_position,$_member)';
 
 class MatchesPage extends StatelessWidget {
   const MatchesPage({super.key});
@@ -30,7 +30,7 @@ class MatchesPage extends StatelessWidget {
           db
               .from('matches')
               .select(
-                '$_details,match_registrations(member_id,status,slot_type,queue_order,group_members(guest_name,is_guest,profiles(display_name,avatar_url)))',
+                '$_details,match_registrations(member_id,status,slot_type,queue_order,waitlist_position,group_members(guest_name,is_guest,profiles(display_name,avatar_url)))',
               )
               .eq('group_id', groupId)
               .gte('kickoff_at', cutoff)

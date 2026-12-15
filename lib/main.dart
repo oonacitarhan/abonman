@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -72,12 +73,14 @@ class _AbonmanState extends State<Abonman> {
   late bool dark = widget.prefs.getBool('dark') ?? true;
   late final StreamSubscription<AuthState> auth;
   late final StreamSubscription<Uri> links;
+  late final AppLifecycleListener lifecycle;
   GlobalKey<NavigatorState> nav = GlobalKey();
   String? uid;
   int generation = 0;
   bool loaded = false, failed = false;
   List<Json> memberships = [];
   Club? current;
+  Json? ungroupedProfile;
   String invitation = '';
   String? match;
 
@@ -85,6 +88,12 @@ class _AbonmanState extends State<Abonman> {
   void initState() {
     super.initState();
     links = AppLinks().uriLinkStream.listen(handleUri, onError: (_) {});
+    // Memberships can change elsewhere, e.g. an admin adds this account.
+    lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (loaded) reload();
+      },
+    );
     auth = db.auth.onAuthStateChange.listen(
       (event) => session(event.session?.user.id),
       onError: (_) {
@@ -98,6 +107,7 @@ class _AbonmanState extends State<Abonman> {
   void dispose() {
     auth.cancel();
     links.cancel();
+    lifecycle.dispose();
     super.dispose();
   }
 
@@ -108,6 +118,7 @@ class _AbonmanState extends State<Abonman> {
       uid = id;
       nav = GlobalKey();
       current = null;
+      ungroupedProfile = null;
       memberships = [];
       loaded = false;
       failed = false;
@@ -189,8 +200,17 @@ class _AbonmanState extends State<Abonman> {
               .firstOrNull ??
           rows.where((m) => m['group_id'] == preferred).firstOrNull ??
           rows.firstOrNull;
+      // A new account can complete its profile before joining a group.
+      final ownProfile = member == null
+          ? await db.from('profiles').select().eq('id', id).single()
+          : null;
+      if (!mounted || epoch != generation) return;
+      // Keep the same Club when nothing changed so open tabs keep their state.
       final next = member == null
           ? null
+          : current?.id == member['group_id'] &&
+                jsonEncode(current!.member) == jsonEncode(member)
+          ? current
           : Club(
               member: member,
               group: member['groups'],
@@ -201,6 +221,7 @@ class _AbonmanState extends State<Abonman> {
       setState(() {
         if (current?.id != next?.id || selected != null) nav = GlobalKey();
         current = next;
+        ungroupedProfile = ownProfile;
         memberships = rows;
         loaded = true;
       });
@@ -219,6 +240,7 @@ class _AbonmanState extends State<Abonman> {
   @override
   Widget build(BuildContext context) {
     final club = current;
+    final profile = club?.profile ?? ungroupedProfile;
     final home = uid == null
         ? AuthPage(key: ValueKey(invitation), invite: invitation)
         : !loaded
@@ -227,6 +249,8 @@ class _AbonmanState extends State<Abonman> {
               child: failed ? LoadError(reload) : const LoadingView(),
             ),
           )
+        : profile != null && profile['player_setup_complete'] == false
+        ? PlayerSetupPage(profile)
         : club == null
         ? Scaffold(
             appBar: AppBar(
@@ -238,19 +262,34 @@ class _AbonmanState extends State<Abonman> {
                 ),
               ],
             ),
-            body: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                JoinForm(key: ValueKey(invitation), invite: invitation),
-              ],
+            body: RefreshIndicator(
+              onRefresh: reload,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(20),
+                children: [
+                  const Text(
+                    'Henüz bir grubun yok',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Organizatörden aldığın davet kodunu ya da bağlantısını gir. '
+                    'Kendi maçını düzenliyorsan yeni bir grup kur.',
+                  ),
+                  const SizedBox(height: 24),
+                  JoinForm(key: ValueKey(invitation), invite: invitation),
+                  const SizedBox(height: 24),
+                  const Center(child: DeleteAccountButton()),
+                ],
+              ),
             ),
           )
-        : club.needsPlayerSetup
-        ? const PlayerSetupPage()
         : const Home();
     return Preferences(
       groups: memberships.map<Json>((m) => m['groups']).toList(),
       select: reload,
+      refresh: reload,
       theme: (value) {
         setState(() => dark = value);
         widget.prefs.setBool('dark', value);

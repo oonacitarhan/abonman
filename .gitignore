@@ -54,6 +54,7 @@ app.*.map.json
 *.pem
 *.p12
 *.mobileprovision
+ios/Flutter/Signing.xcconfig
 *.jks
 *.keystore
 demo-accounts.local.csv

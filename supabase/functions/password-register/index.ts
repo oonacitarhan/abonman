@@ -50,7 +50,8 @@ serve(async (request) => {
   const { displayName, username, email, password, inviteCode, groupName } =
     parsed.data;
 
-  if (!groupName) {
+  // An account may start without a group and join later with an invitation.
+  if (!groupName && inviteCode) {
     const { data: group, error: groupError } = await admin.rpc(
       "rpc_check_group_status",
       {
@@ -61,7 +62,7 @@ serve(async (request) => {
     if (group.requires_bootstrap) {
       return replyError("Davet kodu geçersiz.", 403);
     }
-    if (!inviteCode || !group.invite_valid) {
+    if (!group.invite_valid) {
       return replyError("Gruba katılmak için geçerli bir davet kodu gir.", 403);
     }
     if (!group.signups_enabled) {
@@ -111,13 +112,26 @@ serve(async (request) => {
     return unavailable();
   }
 
+  if (!inviteCode && username) {
+    // The profile trigger skips a username taken after the check above.
+    const { data: profile, error } = await admin.from("profiles")
+      .select("username").eq("id", account.user.id).maybeSingle();
+    if (error) return unavailable();
+    if (profile?.username !== username) {
+      await admin.auth.admin.deleteUser(account.user.id);
+      return replyError("Bu kullanıcı adı zaten kullanılıyor.", 409);
+    }
+  }
+
   const { data: membership, error: joinError } = groupName
     ? await client.rpc("rpc_create_group", { p_name: groupName })
-    : await client.rpc("rpc_bootstrap_or_join_group", {
-      p_invite_code: inviteCode || null,
+    : inviteCode
+    ? await client.rpc("rpc_bootstrap_or_join_group", {
+      p_invite_code: inviteCode,
       p_display_name: displayName,
       p_username: username || null,
-    });
+    })
+    : { data: { status: "no_group" }, error: null };
   if (joinError || !membership) {
     if (joinError?.code === "P0001" || joinError?.code === "23505") {
       // The database rejected the join transaction, so only the new account needs cleanup.

@@ -48,13 +48,8 @@ class _AuthPageState extends State<AuthPage> {
       if (secret.isEmpty || (register && secret.length < 6)) {
         throw const FormatException('Şifren en az 6 karakter olmalı.');
       }
-      if (register &&
-          (create ? group.text.trim().length < 2 : code.text.trim().isEmpty)) {
-        throw FormatException(
-          create
-              ? 'Grubuna bir ad ver.'
-              : 'Davet kodunu gir veya yeni bir grup kur.',
-        );
+      if (register && create && group.text.trim().length < 2) {
+        throw const FormatException('Grubuna bir ad ver.');
       }
       if (!register && id.contains('@')) {
         await db.auth.signInWithPassword(email: id, password: secret);
@@ -69,7 +64,7 @@ class _AuthPageState extends State<AuthPage> {
               'email': email.text.trim(),
               if (create)
                 'groupName': group.text.trim()
-              else
+              else if (code.text.trim().isNotEmpty)
                 'inviteCode': inviteCode(code.text),
             },
           },
@@ -196,7 +191,8 @@ class _AuthPageState extends State<AuthPage> {
                       else
                         field(
                           code,
-                          'Davet kodu veya bağlantısı',
+                          'Davet kodu (isteğe bağlı)',
+                          hint: 'Yoksa boş bırak, sonra katılırsın',
                           caps: TextCapitalization.characters,
                         ),
                       TextButton(

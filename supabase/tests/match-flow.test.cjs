@@ -66,7 +66,20 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.equal(await scalar("select player_setup_complete from profiles where id=auth.uid()"), true);
   });
   const invite = await scalar("select invite_code from groups where id=$1", group);
-  for (let i = 1; i < 8; i++) {
+  await t.test("an account can complete setup before joining its first group", async () => {
+    await login(1);
+    assert.equal(await scalar("select count(*) from group_members"), 0);
+    assert.equal(await scalar("select count(*) from profiles"), 1);
+    await db.exec(`
+      update profiles set positions = array['FOR'], dominant_foot='Sağ',
+        shirt_number=10, player_setup_complete=true where id=auth.uid()
+    `);
+    assert.equal(await scalar("select player_setup_complete from profiles where id=auth.uid()"), true);
+    assert.equal((await scalar("select rpc_bootstrap_or_join_group($1)", invite)).group_id, group);
+    assert.equal(await scalar("select shirt_number from profiles where id=auth.uid()"), 10);
+    assert.equal(await scalar("select player_setup_complete from profiles where id=auth.uid()"), true);
+  });
+  for (let i = 2; i < 8; i++) {
     await login(i);
     assert.equal((await scalar("select rpc_bootstrap_or_join_group($1)", invite)).group_id, group);
   }
@@ -182,6 +195,68 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.equal(await scalar(
       "select count(*) from match_registrations where match_id=$1 and status='main'", next
     ), 6);
+  });
+
+  const newMatch = (title, side, quota = false) => {
+    return scalar(`
+      insert into matches (group_id, created_by, title, kickoff_at, players_per_side, gk_quota_enabled, gk_quota_count)
+      values ($1, $2, $3, now() + interval '2 days', $4, $5, 1) returning id
+    `, group, owner.member_id, title, side, quota);
+  };
+  const queue = id => rows(`
+    select g.user_id, r.status, r.waitlist_position from match_registrations r
+    join group_members g on g.id=r.member_id where r.match_id=$1 order by r.queue_order
+  `, id);
+
+  await t.test("only admins change the roster after kickoff", async () => {
+    await login(0);
+    const id = await newMatch("Başladı", 3);
+    for (let i = 0; i < 7; i++) {
+      await login(i);
+      await scalar("select rpc_join_match($1)", id);
+    }
+    await login(0);
+    await db.query("update matches set kickoff_at=now()-interval '5 minutes' where id=$1", [id]);
+    await login(2);
+    await assert.rejects(scalar("select rpc_cancel_registration($1)", id), /Maç başladı/);
+    await assert.rejects(scalar("select rpc_decline_match($1)", id), /Maç başladı/);
+    await login(7);
+    await assert.rejects(scalar("select rpc_join_match($1)", id), /Maç başladı/);
+    await login(0);
+    const member = await scalar("select id from group_members where group_id=$1 and user_id=$2", group, users[2]);
+    const removed = await scalar("select rpc_cancel_registration($1,$2)", id, member);
+    assert.equal(removed.promoted_user_id, users[6]);
+  });
+
+  await t.test("capacity changes keep the squad and promote substitutes in queue order", async () => {
+    await login(0);
+    const id = await newMatch("Kontenjan", 3);
+    for (let i = 0; i < 8; i++) {
+      await login(i);
+      await scalar("select rpc_join_match($1)", id);
+    }
+    assert.deepEqual((await queue(id)).slice(5).map(r => [r.status, r.waitlist_position]),
+      [["main", null], ["waitlist", 1], ["waitlist", 2]]);
+    await login(3);
+    await db.query("update matches set players_per_side=4 where id=$1", [id]);
+    assert.equal(await scalar("select players_per_side from matches where id=$1", id), 3);
+    await login(0);
+    await db.query("update matches set players_per_side=4 where id=$1", [id]);
+    assert.deepEqual((await queue(id)).map(r => r.status), Array(8).fill("main"));
+    assert.equal(await scalar(
+      "select count(*) from match_activity_log where match_id=$1 and metadata->>'reason'='capacity'", id), 2);
+    await assert.rejects(
+      db.query("update matches set players_per_side=3 where id=$1", [id]), /yetersiz/);
+
+    const keepers = await newMatch("Kaleci kotası", 3, true);
+    for (let i = 0; i < 8; i++) {
+      await login(i);
+      await scalar("select rpc_join_match($1,$2)", keepers, i === 0 || i === 6 ? "gk" : "outfield");
+    }
+    await login(0);
+    await db.query("update matches set players_per_side=4 where id=$1", [keepers]);
+    assert.deepEqual((await queue(keepers)).slice(6).map(r => [r.user_id, r.status, r.waitlist_position]),
+      [[users[6], "waitlist", 1], [users[7], "main", null]]);
   });
 
   await t.test("admin dates include both Istanbul boundaries and update existing matches", async () => {
