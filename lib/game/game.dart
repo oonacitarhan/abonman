@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:abonman/core.dart' hide Split;
+import 'package:abonman/people/data.dart' show Features, fetchRosterForm;
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:share_plus/share_plus.dart';

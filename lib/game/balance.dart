@@ -17,6 +17,7 @@ class Footballer {
     this.position,
     this.overall,
     this.stars, {
+    this.recentAverage,
     this.number,
     this.canKeep = false,
     this.dedicated = false,
@@ -25,6 +26,7 @@ class Footballer {
   final String id, member, name, position;
   final int? number;
   final double overall;
+  final double? recentAverage;
   final List<double> stars;
   final bool canKeep, dedicated;
   bool get keeper => position == 'KL';
@@ -44,6 +46,7 @@ class Footballer {
       dedicated ? 'KL' : card['primary_position'] ?? 'ORT',
       score('overall'),
       skills.keys.map(score).toList(),
+      recentAverage: (card['avg_rating'] as num?)?.toDouble(),
       number: card['shirt_number'],
       canKeep: card['positions']?.contains('KL') ?? false,
       dedicated: dedicated,
@@ -56,6 +59,7 @@ class _Stats {
     double best = 0, second = 0;
     for (final p in players) {
       total += p.overall;
+      form += p.recentAverage ?? p.overall;
       if (p.overall >= best) {
         second = best;
         best = p.overall;
@@ -68,23 +72,29 @@ class _Stats {
       }
     }
     average = total / players.length;
+    form /= players.length;
     top = players.length == 1 ? best : (best + second) / 2;
     for (int i = 0; i < stars.length; i++) {
       stars[i] = (stars[i] * 10 / players.length).round() / 10;
     }
   }
-  double total = 0, average = 0, top = 0;
+  double total = 0, average = 0, form = 0, top = 0;
   final stars = List<double>.filled(6, 0);
   final positions = <String, int>{};
 }
 
 typedef Balance = ({double cost, int fairness});
 
-// Keep the weights in sync with the original matchday draw.
+// Compare the two gaps separately. A skill advantage on one side must not
+// cancel out a form advantage on the other.
+const formPercent = 40;
+
 Balance evaluate(List<Footballer> a, List<Footballer> b) {
   if (a.isEmpty || b.isEmpty) return (cost: 9999.0, fairness: 0);
   final left = _Stats(a), right = _Stats(b);
-  final average = (left.average - right.average).abs();
+  final skillGap = (left.average - right.average).abs();
+  final formGap = (left.form - right.form).abs();
+  final average = skillGap + formPercent / 100 * (formGap - skillGap);
   final top = (left.top - right.top).abs();
   int positions = 0, excess = 0, keepers = 0;
   for (final pos in const ['KL', 'DEF', 'ORT', 'FOR']) {

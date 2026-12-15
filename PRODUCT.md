@@ -19,6 +19,10 @@ Groups start without a season. An owner or admin can set a name, start date and 
 - **İstatistik** shows season and lifetime standings, scoring, assists, MVPs, form, attendance and playing partnerships.
 - **Profil** contains personal details, profile photo, theme, groups, privacy, sign-out and account deletion. Group administrators manage matches, invitations, guests, venues, seasons and defaults. Only owners assign roles and transfer ownership.
 
+## Team balance
+
+The draw and the pitch balance indicator use the same calculation. The team-average comparison gives 60% weight to the gap in overall skill and 40% to the gap in recent form from Kadro. Players without published ratings in their last three appearances use their overall skill for both measures. The draw also considers the strongest players, individual attributes, positions, squad sizes and goalkeeper allocation.
+
 ## Boundaries
 
 Keep match-day actions fast, readable one-handed, and usable in a dark venue. Use natural Turkish copy and complete Turkish glyphs. No mini-games, public discovery, payments or match galleries. Native sharing uses the OS share sheet. The custom links require an installed app, so always include the invitation code in text. Realtime updates require an active app. Native background push is a separate integration.

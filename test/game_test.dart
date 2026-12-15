@@ -64,6 +64,47 @@ void main() {
     }
   });
   test(
+    'recent form separates in-form players with identical career scores',
+    () {
+      final squad = List.generate(
+        6,
+        (i) => Footballer(
+          'r$i',
+          'm$i',
+          'Oyuncu $i',
+          'ORT',
+          3,
+          List.filled(6, 3.0),
+          recentAverage: i < 2 ? 5 : 2,
+        ),
+      );
+      final uneven = evaluate(squad.take(3).toList(), squad.skip(3).toList());
+      expect(uneven.cost, closeTo(84 * .4 * 2, .001));
+      expect(uneven.fairness, lessThan(100));
+      final draw = draws(squad).first;
+      for (final team in [draw.a, draw.b]) {
+        expect(team.where((p) => p.recentAverage == 5), hasLength(1));
+      }
+      expect(evaluate(draw.a, draw.b).fairness, 100);
+    },
+  );
+
+  test('players without form keep their skill rating and opposing gaps do not cancel', () {
+    Footballer make(String id, double overall, [double? form]) => Footballer(
+      id,
+      id,
+      id,
+      'DEF',
+      overall,
+      List.filled(6, 3.0),
+      recentAverage: form,
+    );
+    final unknown = make('a', 4);
+    expect(evaluate([unknown], [make('b', 4, 4)]).fairness, 100);
+    expect(evaluate([unknown], [make('b', 3)]).cost, 84 + 28);
+    expect(evaluate([make('a', 4, 2)], [make('b', 2, 4)]).cost, (84 + 28) * 2);
+  });
+  test(
     'slot takes precedence over profile and missing cards have zero stars',
     () {
       final keeper = Footballer.fromCard(
@@ -103,6 +144,8 @@ void main() {
     },
   );
   Json? sent;
+  List<Json> formRows = [];
+  http.Request? formRequest;
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await initializeDateFormatting('tr_TR');
@@ -118,6 +161,9 @@ void main() {
               for (final row in roster)
                 {'member_id': row['member_id'], 'overall': 3},
             ];
+          case 'rpc_get_roster_form':
+            formRequest = request;
+            response = formRows;
           case 'rpc_get_match_voting_summary':
             response = {
               'eligible_voters_count': 2,
@@ -189,6 +235,36 @@ void main() {
     expect(slots.first['pitchY'], 92);
     expect(slots[1]['team'], 'A');
   });
+
+  testWidgets(
+    'the pitch joins form by member and updates fairness for a manual swap',
+    (tester) async {
+      formRequest = null;
+      formRows = [
+        {'member_id': 'm2', 'avg_rating': 4.75},
+        {'member_id': 'm0', 'avg_rating': 4.75},
+      ];
+      addTearDown(() => formRows = []);
+      await render(
+        tester,
+        TeamsTab(match: match, roster: roster, refresh: () {}),
+      );
+      expect(jsonDecode(formRequest!.body), {'p_group_id': 'group'});
+      expect(
+        formRequest!.url.queryParameters['select'],
+        'member_id,avg_rating',
+      );
+      expect(formRequest!.url.queryParameters['member_id'], contains('m13'));
+      expect(find.textContaining('Form 4,75'), findsNWidgets(2));
+      expect(find.text('Denge %85'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('r2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('r3')));
+      await tester.pumpAndSettle();
+      expect(find.text('Denge %100'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('finishing a game confirms the score and opens voting', (
     tester,

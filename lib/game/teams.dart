@@ -27,6 +27,10 @@ class _TeamsTabState extends State<TeamsTab>
   List<Split>? _draws;
   int _index = -1;
 
+  bool _usesForm(TeamsTab tab) =>
+      context.club.enabled('voting') &&
+      !const ['completed', 'cancelled'].contains(tab.match['status']);
+
   Future<Map<String, Json>> _getCards() async {
     final ids = [
       for (final r in widget.roster)
@@ -39,13 +43,22 @@ class _TeamsTabState extends State<TeamsTab>
             )) {
       return {};
     }
-    final cards = await db
-        .rpc(
-          'rpc_get_player_star_cards',
-          params: {'p_group_id': widget.match['group_id']},
-        )
-        .inFilter('member_id', ids);
-    return {for (final Json card in cards) card['member_id']: card};
+    final String groupId = widget.match['group_id'];
+    final (cards, form) = await (
+      db
+          .rpc('rpc_get_player_star_cards', params: {'p_group_id': groupId})
+          .inFilter('member_id', ids),
+      _usesForm(widget)
+          ? fetchRosterForm(groupId, members: ids)
+          : Future.value(<Json>[]),
+    ).wait;
+    final scores = {
+      for (final row in form) row['member_id']: row['avg_rating'],
+    };
+    return {
+      for (final Json card in cards)
+        card['member_id']: {...card, 'avg_rating': scores[card['member_id']]},
+    };
   }
 
   @override
@@ -81,7 +94,10 @@ class _TeamsTabState extends State<TeamsTab>
   void didUpdateWidget(TeamsTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     final newMatch = widget.match['id'] != oldWidget.match['id'];
-    final changed = newMatch || _signature(oldWidget) != _signature(widget);
+    final changed =
+        newMatch ||
+        _usesForm(oldWidget) != _usesForm(widget) ||
+        _signature(oldWidget) != _signature(widget);
     if (changed) {
       _cards = _getCards();
       _draws = null;
@@ -307,7 +323,9 @@ class _TeamsTabState extends State<TeamsTab>
               _gap,
               if (!hasTeams)
                 Text(
-                  'Kura, oyuncu puanlarını ve mevkileri dengeler. İstersen aşağıdan tek tek de seçebilirsin.',
+                  _usesForm(widget)
+                      ? 'Kura, mevkileri ve takım ortalamalarını dengeler. Genel puanın ağırlığı %${100 - formPercent}, son 3 maçın ortalamasının ağırlığı %$formPercent. Form yoksa genel puan kullanılır.'
+                      : 'Kura, oyuncu puanlarını ve mevkileri dengeler. İstersen aşağıdan tek tek de seçebilirsin.',
                   style: TextStyle(color: context.c.secondary),
                 ),
             ],
@@ -433,9 +451,13 @@ class _TeamsTabState extends State<TeamsTab>
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(
-                            p.overall == 0
-                                ? p.position
-                                : '${p.position}  ·  ${_number(p.overall)} / 5',
+                            [
+                              p.position,
+                              if (p.overall > 0)
+                                'Genel ${_number(p.overall, 2)}',
+                              if (p.recentAverage != null)
+                                'Form ${_number(p.recentAverage!, 2)}',
+                            ].join(' · '),
                           ),
                           leading: p.number != null
                               ? Text('${p.number}', style: board(24))

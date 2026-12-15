@@ -113,11 +113,17 @@ Future<List<Json>> fetchCards(String groupId, {String? member}) async {
   return rows.cast<Json>();
 }
 
-Future<List<Json>> fetchRosterForm(String groupId) async {
-  final List rows = await db.rpc(
-    'rpc_get_roster_form',
-    params: {'p_group_id': groupId},
-  );
+Future<List<Json>> fetchRosterForm(
+  String groupId, {
+  List<String>? members,
+}) async {
+  final query = db.rpc('rpc_get_roster_form', params: {'p_group_id': groupId});
+  if (members != null) {
+    return await query
+        .inFilter('member_id', members)
+        .select('member_id,avg_rating');
+  }
+  final List rows = await query;
   return [
     for (final row in rows.cast<Json>())
       {
