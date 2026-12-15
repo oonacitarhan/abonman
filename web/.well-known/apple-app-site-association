@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["J6KMZQ3J2M.app.abonman.mobile"],
+        "components": [
+          { "/": "/davet/*", "comment": "Grup davetleri" },
+          { "/": "/mac/*", "comment": "Maç bağlantıları" }
+        ]
+      }
+    ]
+  }
+}

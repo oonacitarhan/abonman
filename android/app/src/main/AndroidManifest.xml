@@ -33,6 +33,15 @@
                 <data android:scheme="abonman" android:host="davet" />
                 <data android:scheme="abonman" android:host="mac" />
             </intent-filter>
+            <!-- Verified by web/.well-known/assetlinks.json on the web origin. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="abonman.vercel.app" />
+                <data android:pathPrefix="/davet/" />
+                <data android:pathPrefix="/mac/" />
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
