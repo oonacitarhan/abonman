@@ -120,14 +120,6 @@ class _EditorState extends State<_Editor> {
           'Seçilen kontenjan mevcut kadro için yetersiz.',
         );
       }
-      if (m.waiting.isNotEmpty &&
-          (side * 2 != m.capacity ||
-              hasQuota != m.hasQuota ||
-              (hasQuota && quota != m.quota))) {
-        throw const FormatException(
-          'Yedek sırası varken kontenjan değiştirilemez.',
-        );
-      }
     }
     final instant = scheduled
         ? opens

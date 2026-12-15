@@ -35,8 +35,9 @@ class Fixture {
   Json? registration(String memberId) =>
       roster.where((r) => r['member_id'] == memberId).firstOrNull;
 
-  int position(String memberId) =>
-      waiting.indexWhere((r) => r['member_id'] == memberId) + 1;
+  /// Computed by PostgreSQL (public.waitlist_position).
+  int? position(String memberId) =>
+      registration(memberId)?['waitlist_position'] as int?;
 
   bool late(DateTime now, num hours) {
     final remaining = kickoff.difference(now);

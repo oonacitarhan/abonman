@@ -9,10 +9,12 @@ Json registration(
   int order, {
   String status = 'main',
   bool keeper = false,
+  int? place,
 }) => {
   'member_id': id,
   'queue_order': order,
   'status': status,
+  'waitlist_position': place,
   'slot_type': keeper ? 'gk' : 'outfield',
   'group_members': {
     'profiles': {'display_name': 'Oyuncu $id'},
@@ -78,19 +80,20 @@ void main() {
     },
   );
 
-  test('FIFO positions ignore cancelled, absent and main rows', () {
+  test('Waitlist positions come from the database, not the client', () {
     final m = fixture(
       rows: [
-        registration('me', 8, status: 'waitlist'),
+        registration('me', 8, status: 'waitlist', place: 2),
         registration('a', 6, status: 'main'),
         registration('b', 1, status: 'cancelled'),
-        registration('c', 2, status: 'waitlist'),
+        registration('c', 2, status: 'waitlist', place: 1),
         registration('d', 4, status: 'declined'),
       ],
     );
     expect(m.waiting.first['member_id'], 'c');
     expect(m.position('me'), 2);
-    expect(m.position('d'), 0);
+    expect(m.position('d'), isNull);
+    expect(m.position('absent'), isNull);
     expect(m.shareMessage(includeRoster: false), isNot(contains('Oyuncu')));
     expect(
       m.shareMessage(includeRoster: true),
@@ -177,7 +180,7 @@ void main() {
           fixture(
             rows: [
               ...field,
-              registration('me', 5, status: 'waitlist'),
+              registration('me', 5, status: 'waitlist', place: 1),
             ],
           ),
           scale: 1.25,
