@@ -1,0 +1,384 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'auth.dart';
+import 'core.dart';
+import 'matches/matches.dart';
+import 'people/people.dart';
+import 'settings.dart';
+
+const backend = String.fromEnvironment('SUPABASE_URL');
+const publicKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+
+class SessionStore extends LocalStorage {
+  final storage = const FlutterSecureStorage();
+  final key = 'session.${Uri.parse(backend).host}';
+  @override
+  Future<void> initialize() async {}
+  @override
+  Future<String?> accessToken() => storage.read(key: key);
+  @override
+  Future<bool> hasAccessToken() => storage.containsKey(key: key);
+  @override
+  Future<void> persistSession(String persistSessionString) =>
+      storage.write(key: key, value: persistSessionString);
+  @override
+  Future<void> removePersistedSession() => storage.delete(key: key);
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!backend.startsWith('https://') ||
+      publicKey.isEmpty ||
+      publicKey.startsWith('sb_secret_')) {
+    runApp(
+      MaterialApp(
+        theme: abonmanTheme(Brightness.dark),
+        home: const Scaffold(
+          body: EmptyView(
+            'Uygulama ayarları eksik',
+            detail: 'Projeyi .env dosyasıyla yeniden derle.',
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+  await Supabase.initialize(
+    url: backend,
+    publishableKey: publicKey,
+    authOptions: FlutterAuthClientOptions(
+      localStorage: SessionStore(),
+      detectSessionInUri: false,
+    ),
+  );
+  runApp(Abonman(await SharedPreferences.getInstance()));
+}
+
+class Abonman extends StatefulWidget {
+  const Abonman(this.prefs, {super.key});
+  final SharedPreferences prefs;
+  @override
+  State<Abonman> createState() => _AbonmanState();
+}
+
+class _AbonmanState extends State<Abonman> {
+  late bool dark = widget.prefs.getBool('dark') ?? true;
+  late final StreamSubscription<AuthState> auth;
+  late final StreamSubscription<Uri> links;
+  GlobalKey<NavigatorState> nav = GlobalKey();
+  String? uid;
+  int generation = 0;
+  bool loaded = false, failed = false;
+  List<Json> memberships = [];
+  Club? current;
+  String invitation = '';
+  String? match;
+
+  @override
+  void initState() {
+    super.initState();
+    links = AppLinks().uriLinkStream.listen(handleUri, onError: (_) {});
+    auth = db.auth.onAuthStateChange.listen(
+      (event) => session(event.session?.user.id),
+      onError: (_) {
+        session(db.auth.currentUser?.id);
+      },
+    );
+    session(db.auth.currentUser?.id);
+  }
+
+  @override
+  void dispose() {
+    auth.cancel();
+    links.cancel();
+    super.dispose();
+  }
+
+  void session(String? id) {
+    if (uid == id) return;
+    setState(() {
+      generation++;
+      uid = id;
+      nav = GlobalKey();
+      current = null;
+      memberships = [];
+      loaded = false;
+      failed = false;
+    });
+    if (id != null) reload();
+  }
+
+  void handleUri(Uri link) {
+    if (link.scheme != 'abonman' || link.pathSegments.length != 1) return;
+    final token = link.pathSegments.single;
+    if (link.host == 'davet' && RegExp(r'^[a-zA-Z0-9]{8}$').hasMatch(token)) {
+      setState(() => invitation = token.toUpperCase());
+    } else if (link.host == 'mac' &&
+        RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(token)) {
+      match = token;
+    } else {
+      return;
+    }
+    openLink();
+  }
+
+  void openLink() {
+    if (!loaded || current == null || current!.needsPlayerSetup) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || current == null) return;
+      final ctx = nav.currentState?.overlay?.context;
+      if (ctx == null) return;
+      if (invitation.isNotEmpty) {
+        final code = invitation;
+        invitation = '';
+        if (current!.group['invite_code'] != code) {
+          await sheet(ctx, JoinForm(invite: code));
+        }
+      } else if (match != null) {
+        final id = match!;
+        match = null;
+        try {
+          final row = await db
+              .from('matches')
+              .select('group_id')
+              .eq('id', id)
+              .maybeSingle();
+          if (!ctx.mounted) return;
+          if (row == null) {
+            toast(ctx, 'Bu maç bulunamadı veya grubuna üye değilsin.');
+            return;
+          }
+          if (row['group_id'] != current?.id) {
+            match = id;
+            await reload(row['group_id']);
+            return;
+          }
+          await push(ctx, MatchPage(id));
+        } catch (e) {
+          if (ctx.mounted) toast(ctx, errorText(e));
+        }
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> reload([String? selected]) async {
+    final id = uid;
+    if (id == null) return;
+    final epoch = ++generation;
+    if (failed) setState(() => failed = false);
+    try {
+      final rows = await db
+          .from('group_members')
+          .select('*,groups(*),profiles(*)')
+          .eq('user_id', id)
+          .isFilter('merged_into_member_id', null)
+          .order('joined_at');
+      if (!mounted || epoch != generation) return;
+      final key = 'group.$id';
+      final preferred = selected ?? widget.prefs.getString(key);
+      final member =
+          rows
+              .where((m) => m['groups']['invite_code'] == invitation)
+              .firstOrNull ??
+          rows.where((m) => m['group_id'] == preferred).firstOrNull ??
+          rows.firstOrNull;
+      final next = member == null
+          ? null
+          : Club(
+              member: member,
+              group: member['groups'],
+              profile: member['profiles'],
+              reload: reload,
+            );
+      if (next != null) unawaited(widget.prefs.setString(key, next.id));
+      setState(() {
+        if (current?.id != next?.id || selected != null) nav = GlobalKey();
+        current = next;
+        memberships = rows;
+        loaded = true;
+      });
+      openLink();
+    } catch (e) {
+      if (!mounted || epoch != generation) return;
+      final ctx = nav.currentState?.overlay?.context;
+      if (loaded && ctx != null && ctx.mounted) {
+        toast(ctx, errorText(e));
+      } else {
+        setState(() => failed = true);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final club = current;
+    final home = uid == null
+        ? AuthPage(key: ValueKey(invitation), invite: invitation)
+        : !loaded
+        ? Scaffold(
+            body: SafeArea(
+              child: failed ? LoadError(reload) : const LoadingView(),
+            ),
+          )
+        : club == null
+        ? Scaffold(
+            appBar: AppBar(
+              title: const Text('Gruplarım'),
+              actions: [
+                TextButton(
+                  onPressed: () => db.auth.signOut(scope: SignOutScope.local),
+                  child: const Text('Çıkış yap'),
+                ),
+              ],
+            ),
+            body: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                JoinForm(key: ValueKey(invitation), invite: invitation),
+              ],
+            ),
+          )
+        : club.needsPlayerSetup
+        ? const PlayerSetupPage()
+        : const Home();
+    return Preferences(
+      groups: memberships.map<Json>((m) => m['groups']).toList(),
+      select: reload,
+      theme: (value) {
+        setState(() => dark = value);
+        widget.prefs.setBool('dark', value);
+      },
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Abonman',
+        locale: const Locale('tr', 'TR'),
+        supportedLocales: const [Locale('tr', 'TR')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: abonmanTheme(Brightness.light),
+        darkTheme: abonmanTheme(Brightness.dark),
+        themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+        navigatorKey: nav,
+        builder: (ctx, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+              .copyWith(
+                systemNavigationBarColor: ctx.c.ground,
+                systemNavigationBarContrastEnforced: false,
+              ),
+          child: club == null ? child! : ClubScope(club: club, child: child!),
+        ),
+        home: home,
+      ),
+    );
+  }
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  int tab = 0;
+  @override
+  Widget build(BuildContext context) {
+    final club = context.dependOnInheritedWidgetOfExactType<ClubScope>()!.club;
+    return PopScope(
+      canPop: tab == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(() => tab = 0);
+      },
+      child: Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: KeyedSubtree(
+                key: ValueKey(club),
+                child: const [
+                  MatchesPage(),
+                  RosterPage(),
+                  StatsPage(),
+                  ProfilePage(),
+                ][tab],
+              ),
+            ),
+          ),
+        ),
+        bottomNavigationBar: TabStrip(
+          index: tab,
+          onSelect: (i) => setState(() => tab = i),
+        ),
+      ),
+    );
+  }
+}
+
+class TabStrip extends StatelessWidget {
+  const TabStrip({super.key, required this.index, required this.onSelect});
+  final int index;
+  final ValueChanged<int> onSelect;
+  static const tabs = [
+    ('Maçlar', LucideIcons.calendarDays),
+    ('Kadro', LucideIcons.users),
+    ('İstatistik', LucideIcons.chartNoAxesColumn),
+    ('Profil', LucideIcons.userRound),
+  ];
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border(top: BorderSide(color: c.line)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            for (final (i, (title, icon)) in tabs.indexed)
+              Expanded(
+                child: Semantics(
+                  selected: i == index,
+                  button: true,
+                  child: InkWell(
+                    onTap: () => onSelect(i),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 22,
+                            color: index == i ? c.accent : c.secondary,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            title,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              color: index == i ? c.accent : c.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

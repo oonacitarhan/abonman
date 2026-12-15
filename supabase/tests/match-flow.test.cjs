@@ -1,0 +1,228 @@
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const { readFileSync, readdirSync } = require("node:fs");
+const { join } = require("node:path");
+const { test } = require("node:test");
+const { PGlite } = require("@electric-sql/pglite");
+
+// Use an empty, process-local Postgres. Only the Supabase services outside
+// the repository are stubbed. Never read an .env or contact a live database.
+const setup = `
+  create role anon;
+  create role authenticated;
+  create role service_role;
+  create schema auth;
+  create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
+  create function auth.uid() returns uuid language sql stable as
+    $$ select current_setting('request.jwt.claim.sub', true)::uuid $$;
+  grant usage on schema auth to authenticated;
+  create schema storage;
+  create table storage.buckets (
+    id text, name text, public boolean, file_size_limit integer, allowed_mime_types text[]
+  );
+  create table storage.objects (bucket_id text, name text);
+  create function storage.foldername(text) returns text[] language sql immutable as
+    $$ select string_to_array($1, '/') $$;
+  alter default privileges in schema public grant all on tables to authenticated;
+  alter default privileges in schema public grant usage on sequences to authenticated;
+`;
+
+test("native match lifecycle with authenticated RLS policies", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(setup);
+  const migrations = join(__dirname, "..", "migrations");
+  for (const file of readdirSync(migrations).filter(f => f.endsWith(".sql")).sort()) {
+    try {
+      await db.exec(readFileSync(join(migrations, file), "utf8"));
+    } catch (error) {
+      throw new Error(`${file}: ${error.message}`, { cause: error });
+    }
+  }
+  const rows = async (sql, ...args) => (await db.query(sql, args)).rows;
+  const scalar = async (sql, ...args) => {
+    const result = await rows(sql, ...args);
+    assert.equal(result.length, 1, sql);
+    return Object.values(result[0])[0];
+  };
+
+  const users = Array.from({ length: 9 }, () => randomUUID());
+  for (const [i, id] of users.entries()) {
+    await db.query("insert into auth.users (id, email) values ($1, $2)", [id, `test${i}@example.invalid`]);
+  }
+  await db.exec("set role authenticated");
+  const login = i => scalar("select set_config('request.jwt.claim.sub', $1, false)", users[i]);
+  await login(0);
+  const owner = await scalar("select rpc_bootstrap_or_join_group(null)");
+  const group = owner.group_id;
+  assert.equal(await scalar("select count(*) from seasons"), 0);
+  await t.test("new players finish setup once across all groups", async () => {
+    assert.equal(await scalar("select player_setup_complete from profiles where id=auth.uid()"), false);
+    await db.exec(`
+      update profiles set positions = array['FOR','DEF'], dominant_foot='Sol',
+        shirt_number=9, player_setup_complete=true where id=auth.uid()
+    `);
+    assert.equal(await scalar("select primary_position from profiles where id=auth.uid()"), "FOR");
+    assert.equal(await scalar("select player_setup_complete from profiles where id=auth.uid()"), true);
+  });
+  const invite = await scalar("select invite_code from groups where id=$1", group);
+  for (let i = 1; i < 8; i++) {
+    await login(i);
+    assert.equal((await scalar("select rpc_bootstrap_or_join_group($1)", invite)).group_id, group);
+  }
+  await login(0);
+  const match = await scalar(`
+    insert into matches (group_id, created_by, title, kickoff_at, players_per_side, gk_quota_enabled)
+    values ($1,$2, 'Salı', now() + interval '1 day', 3, true) returning id
+  `, group, owner.member_id);
+
+  await t.test("separate goalkeeper slots and FIFO promotions on cancel and decline", async () => {
+    // Two keepers, four outfield, then one waiting for each role.
+    for (let i = 0; i < 8; i++) {
+      await login(i);
+      const role = i < 2 || i === 7 ? "gk" : "outfield";
+      const registration = await scalar("select rpc_join_match($1, $2)", match, role);
+      assert.equal(registration.status, i < 6 ? "main" : "waitlist");
+      if (i >= 6) assert.equal(registration.waitlist_position, i - 5);
+      const repeated = await scalar("select rpc_join_match($1, $2)", match, role);
+      assert.equal(repeated.already_registered, true);
+    }
+    await login(1);
+    const cancelled = await scalar("select rpc_cancel_registration($1)", match);
+    assert.equal(cancelled.promoted_user_id, users[7]);
+    assert.equal(cancelled.waitlist_remaining, 1);
+    await login(2);
+    const declined = await scalar("select rpc_decline_match($1)", match);
+    assert.equal(declined.promoted_user_id, users[6]);
+    assert.equal(await scalar("select count(*) from match_registrations where status='main'"), 6);
+    assert.equal(await scalar("select count(*) from match_registrations where status='waitlist'"), 0);
+    assert.equal(await scalar("select count(*) from match_registrations where promoted_at is not null"), 2);
+  });
+
+  await t.test("publish teams, enforce complete ballots, reveal and generate standings", async () => {
+    await login(0);
+    const participants = await rows(`
+      select r.id, r.member_id, m.user_id from match_registrations r
+      join group_members m on m.id=r.member_id
+      where r.status='main' order by queue_order
+    `);
+    const teams = participants.map((r, i) => ({
+      registrationId: r.id, memberId: r.member_id, team: i % 2 ? "B" : "A",
+      pitchX: 50, pitchY: 20 + i * 10,
+    }));
+    const publish = await scalar(`
+      select rpc_save_match_teams($1,$2,'Beyaz','#F2F6F3','Siyah','#1C2420',true,$3)
+    `, match, group, JSON.stringify(teams));
+    assert.equal(publish.status, "teams_ready");
+    await db.query(`
+      update matches set status='completed', score_a=3, score_b=2,
+      voting_closes_at=now()+interval '1 day' where id=$1
+    `, [match]);
+
+    for (const [i, voter] of participants.entries()) {
+      await login(users.indexOf(voter.user_id));
+      const ratings = participants.filter(r => r.id !== voter.id).map((r, j) => ({
+        target_member_id: r.member_id, is_mvp_vote: j === 0,
+        attributes: { pace: 4, shooting: 5, passing: 3, defending: 5, physical: 4, goalkeeping: 3 },
+      }));
+      const vote = ballot => scalar("select rpc_submit_match_ratings($1,$2)", match, JSON.stringify(ballot));
+      await assert.rejects(vote(ratings.slice(0, 1)), /tüm takım/);
+      const result = await vote(ratings);
+      assert.equal(result.auto_revealed, i === participants.length - 1);
+    }
+    const board = await scalar("select rpc_get_leaderboard($1)", group);
+    assert.equal(board.completed_matches_count, 1);
+    assert.equal(await scalar("select count(*) from rpc_get_player_star_cards($1)", group), 8);
+    assert.ok(await scalar("select mvp_member_id from matches where id=$1", match));
+  });
+
+  await t.test("a second organizer sees only their own group", async () => {
+    await login(8);
+    const second = await scalar("select rpc_create_group('Çarşamba')");
+    assert.notEqual(second.group_id, group);
+    assert.equal(second.role, "owner");
+    assert.equal(await scalar("select count(*) from seasons"), 0);
+    assert.equal(await scalar("select id from groups"), second.group_id);
+    assert.equal(await scalar("select count(*) from matches"), 0);
+    assert.equal(await scalar("select count(*) from match_registrations"), 0);
+    assert.equal(await scalar("select count(*) from match_activity_log"), 0);
+    assert.equal(await scalar("select count(*) from profiles"), 1);
+    await assert.rejects(scalar("select rpc_join_match($1)", match), /üye/);
+    const other = await scalar("select rpc_bootstrap_or_join_group($1)", invite);
+    assert.equal(other.group_id, group);
+    assert.equal(other.role, "member");
+    assert.equal(await scalar("select count(*) from groups"), 2);
+    assert.equal(await scalar("select count(*) from matches"), 1);
+    assert.equal(await scalar("select is_group_admin($1)", group), false);
+    assert.equal(await scalar("select is_group_admin($1)", second.group_id), true);
+  });
+
+  await t.test("ordinary queue order survives a duplicate request and two withdrawals", async () => {
+    await login(0);
+    const next = await scalar(`
+      insert into matches (group_id, created_by, title, kickoff_at, players_per_side)
+      values ($1, $2, 'Salı #2', now() + interval '7 days', 3) returning id
+    `, group, owner.member_id);
+    for (let i = 0; i < 8; i++) {
+      await login(i);
+      await scalar("select rpc_join_match($1)", next);
+    }
+    await login(6);
+    const repeated = await scalar("select rpc_join_match($1)", next);
+    assert.equal(repeated.waitlist_position, 1);
+    for (let i = 0; i < 2; i++) {
+      await login(i);
+      const cancel = await scalar("select rpc_cancel_registration($1)", next);
+      assert.equal(cancel.promoted_user_id, users[6+i]);
+      assert.equal(cancel.waitlist_remaining, 1-i);
+    }
+    assert.equal(await scalar(
+      "select count(*) from match_registrations where match_id=$1 and status='main'", next
+    ), 6);
+  });
+
+  await t.test("admin dates include both Istanbul boundaries and update existing matches", async () => {
+    await login(1);
+    const createSeason = () => scalar(`
+      insert into seasons (group_id,name,start_date,end_date,is_active)
+      values ($1,'Kış Ligi','2030-12-19','2031-02-06',true) returning id
+    `, group);
+    await assert.rejects(createSeason(), /row-level security/);
+    await login(0);
+    const winter = await createSeason();
+    const fixture = await scalar(`
+      insert into matches (group_id, created_by, title, kickoff_at, players_per_side)
+      values ($1,$2,'Gece maçı','2030-12-18 20:59Z',5) returning id
+    `, group, owner.member_id);
+    const season = () => scalar("select season_id from matches where id=$1", fixture);
+    const move = date => scalar("update matches set kickoff_at=$2 where id=$1 returning season_id", fixture, date);
+    assert.equal(await season(), null);
+    assert.equal(await move("2030-12-18 21:00Z"), winter);
+    assert.equal(await move("2031-02-06 20:59Z"), winter);
+    assert.equal(await move("2031-02-06 21:00Z"), null);
+    await db.query("update seasons set end_date=null where id=$1", [winter]);
+    assert.equal(await season(), winter);
+    const spring = await scalar(`
+      insert into seasons (group_id,name,start_date)
+      values ($1,'Bahar','2031-02-01') returning id
+    `, group);
+    assert.equal(await season(), winter);
+    await db.query("update seasons set is_active=true where id=$1", [spring]);
+    assert.equal(await season(), spring);
+    await db.query("delete from seasons where id=$1", [spring]);
+    assert.equal(await season(), winter);
+    await db.query("update seasons set end_date='2031-02-06' where id=$1", [winter]);
+    assert.equal(await season(), null);
+    await assert.rejects(db.query("update seasons set end_date='2030-12-18' where id=$1", [winter]), /seasons_date_order_chk/);
+    await db.query("update seasons set start_date='2000-01-01',end_date=null where id=$1", [winter]);
+    assert.equal((await scalar("select rpc_get_leaderboard($1,$2)", group, winter)).completed_matches_count, 1);
+  });
+
+  await t.test("account closure protects the last owner of a group with players", async () => {
+    await db.exec("reset role");
+    await assert.rejects(db.query("delete from auth.users where id=$1", [users[0]]), /devret/);
+    await db.query("delete from auth.users where id=$1", [users[8]]);
+    assert.equal(await scalar("select id from groups"), group);
+    assert.equal(await scalar("select count(*) from group_members where group_id=$1 and user_id is null", group), 1);
+  });
+});

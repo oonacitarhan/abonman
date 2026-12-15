@@ -1,0 +1,12 @@
+project_id = "abonman"
+
+# Public endpoints check credentials and throttle requests in the function.
+[functions.password-register]
+verify_jwt = false
+
+[functions.password-login]
+verify_jwt = false
+
+# Validates the current session with getUser and re-checks the password.
+[functions.delete-account]
+verify_jwt = false

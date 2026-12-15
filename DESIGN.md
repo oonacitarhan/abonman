@@ -5,7 +5,7 @@
 
 **Color Strategy:** **Restrained** (Operate mode). Deep pitch-tinted charcoal surfaces carry 90%+ of the viewport; floodlight lime (`#B8F838`) is reserved strictly for primary actions, active navigation/selection, and live status indicators — never background fills or decorative splashes.
 
-**Light Mode Parity ("Maç Programı"):** Clean optional light mode toggled via `[data-theme="light"]` on `<html>`, modeled on a crisp matchday program sheet (warm chalk paper, deep forest ink, grounded pine primary action with ≥4.5:1 text contrast).
+**Light Mode Parity ("Maç Programı"):** Clean optional light mode toggled in Profil, modeled on a crisp matchday program sheet (warm chalk paper, deep forest ink, grounded pine primary action with ≥4.5:1 text contrast).
 
 ---
 
@@ -37,7 +37,7 @@
 | `--status-info` | `#56B4E9` | Tactical sky — Goalkeeper (`KL`) / informational state |
 | `--status-info-subtle` | `rgba(86, 180, 233, 0.14)` | GK badge & info tint |
 
-### Light Mode (`[data-theme="light"]` — `Maç Programı`)
+### Light Mode (Maç Programı)
 | Token | Value | Role |
 | :--- | :--- | :--- |
 | `--bg-ground` | `#F5F6F2` | Warm chalk-paper ground |
@@ -63,7 +63,7 @@
 
 ## Typography
 
-Loaded via `next/font/google` with `subsets: ["latin", "latin-ext"]` for complete Turkish glyph coverage (`ğ ş ı İ ö ü ç`). Zero banned AI defaults (no Inter, Poppins, Outfit, Space Grotesk, Plus Jakarta Sans, DM Sans).
+Bundled locally in `assets/fonts/` for Turkish glyph coverage. Zero banned AI defaults (no Inter, Poppins, Outfit, Space Grotesk, Plus Jakarta Sans, DM Sans).
 
 | Voice | Family | Weights | Usage |
 | :--- | :--- | :--- | :--- |
@@ -71,9 +71,9 @@ Loaded via `next/font/google` with `subsets: ["latin", "latin-ext"]` for complet
 | **Scoreboard & Display** (`--font-display`) | **Barlow Condensed** | `600`, `700`, `800` | Scoreboard numerals (`7 - 5`), `GEN` overall ratings, countdown digits, matchday hero titles ONLY — never in form labels, body paragraphs, or standard buttons |
 
 ### Type Discipline
-- **Fixed `rem` scale** for Operate UI (no fluid `clamp()` headings that jump weirdly in sidebars).
+- **Fixed logical pixel scale with system text scaling** for Operate UI (no fluid `clamp()` headings that jump weirdly in sidebars).
 - **Tight tracking floor:** Never tighter than `-0.04em` (prefer `-0.02em` on display titles, `0` on body).
-- **`font-variant-numeric: tabular-nums`** enforced on every score, countdown timer, queue number (`#1`), `GEN` rating, stat table cell, and date/time stamp.
+- **`FontFeature.tabularFigures()`** enforced on every score, countdown timer, queue number (`#1`), `GEN` rating, stat table cell, and date/time stamp.
 - **Line length:** 65–75ch max for prose descriptions; data tables and compact rosters run denser.
 
 ---
@@ -98,22 +98,17 @@ Grounded in `emil-design-eng` and `mobile-native`:
 | `--ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | On-screen layout/morph movement |
 | `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | Mobile bottom sheet entrance & exit |
 
-### Hard Platform Rules
-1. **Viewport & Safe Areas:** `viewport-fit=cover`, `interactive-widget=resizes-content`, `100dvh` app shell, `env(safe-area-inset-*)` on headers, mobile bottom nav, sheets, and toasts. Never disable pinch zoom (`user-scalable=no` / `maximum-scale=1` banned).
-2. **Touch Feel:** `-webkit-tap-highlight-color: transparent` globally on `html`; `touch-action: manipulation` on all interactive controls; `user-select: none` on buttons/tabs/chips (never on `body`); `overscroll-behavior: none` on `html, body` and `overscroll-behavior: contain` inside sheets/scroll containers.
-3. **Input Zoom Floor:** All `input`, `textarea`, `select` enforce `font-size: 16px` minimum so iOS Safari never auto-zooms.
-4. **Hover Gating:** Every `:hover` visual change is gated inside `@media (hover: hover) and (pointer: fine)` so touch devices never get sticky hover states.
-5. **Tactile Press:** Every pressable control responds immediately on `:active` with `transform: scale(0.97)` over `120ms var(--ease-out)` (specifying exact properties, never `transition: all`).
-6. **Enter/Exit Realism:** Overlays enter from `scale(0.96)` + `opacity: 0` (never `scale(0)`), bottom sheets slide via `translateY(100%)` to `translateY(0)`. Exit is faster than enter (`180ms` vs `240ms`).
-7. **Reduced Motion:** `@media (prefers-reduced-motion: reduce)` removes translation/scale motion while keeping gentle opacity/color cues.
-8. **Browser Surfaces:** Custom tinted `::selection`, `caret-color`, `:focus-visible` outline (`2px solid var(--accent)` with `2px` offset), subtle themed scrollbars, and dynamic `theme-color` meta tags matching `--bg-ground` for dark & light modes.
+### Mobile implementation
 
----
+- Use SafeArea and respect keyboard insets in pages, sheets, bottom bars and dialogs. Use native scrolling and platform route transitions. Preserve system back navigation and text scaling.
+- Use at least 16 logical pixels in text fields. Prefer 48 logical pixel tap targets, meaningful semantic labels, and the appropriate native keyboard.
+- Keep touch feedback immediate. Primary actions scale to 0.97 for 120 ms unless reduced motion is enabled. Use the platform modal sheet and dialog animations.
+- Use the shared palette in lib/theme.dart. Adjust status and tertiary foregrounds for legibility. Keep the interface readable with large type at narrow phone widths.
 
 ## Anti-AI-Slop Enforcement (Non-Negotiable)
 - **Zero purple/indigo/blue-violet gradients** or neon glowing halos.
 - **Zero eyebrow/kicker pills above headings** — headings speak for themselves.
 - **Zero nested cards** or repetitive uniform icon-heading-text marketing grids.
-- **Zero emoji icons** — every icon comes from `lucide-react` or crisp geometric SVG (`1.75px` stroke consistency).
+- **Zero emoji icons** — every icon comes from `lucide_icons_flutter` or crisp geometric SVG (`1.75px` stroke consistency).
 - **Zero stock unstyled states** — every interactive primitive implements default, hover (gated), focus-visible, active, disabled, loading, and error states; every view provides content-shaped skeletons and actionable Turkish empty/error states.
 - **Zero hard offset shadows** (`4px 4px 0`), zero gradient text, zero one-sided accent stripe bars on rounded boxes.
