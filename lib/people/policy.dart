@@ -7,7 +7,6 @@ class PolicyPage extends StatelessWidget {
   final bool terms;
 
   static const _privacy = {
-    'Şifre sıfırlama': 'Şifreni sıfırlamak istersen kayıtlı e-posta adresine tek kullanımlık bir kod gönderilir. Kodun iletilmesi için e-posta adresin gönderim hizmetiyle paylaşılır. Kodu kimseyle paylaşma.',
     'Hesap ve profil': 'Kullanıcı adın veya e-posta adresin ve şifrenle giriş yapabilirsin. Abonman adını, varsa kullanıcı adını ve e-posta adresini, profil fotoğrafının bağlantısını, forma numaranı, mevkilerini ve baskın ayağını saklar.',
     'Maç kayıtları': 'Kadro ve yedek sırası, katılım, iptal, takım eşleşmeleri, goller, asistler ve maç sonu oyları maçları düzenlemek ve istatistikleri hesaplamak için saklanır.',
     'Görünürlük ve oylama': 'Grup üyeleri oyuncu kartını, maç katılımını ve istatistiklerini görebilir. Profil fotoğrafının bağlantısına sahip herkes görseli açabilir. Maç sonunda verdiğin puanlar ve maçın oyuncusu tercihin diğer oyunculara adınla gösterilmez. Uygulama toplu sonuçları gösterir.',
