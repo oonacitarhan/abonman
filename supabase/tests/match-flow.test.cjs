@@ -66,7 +66,20 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.equal(await scalar("select player_setup_complete from profiles where id=auth.uid()"), true);
   });
   const invite = await scalar("select invite_code from groups where id=$1", group);
-  for (let i = 1; i < 8; i++) {
+  await t.test("an account can complete setup before joining its first group", async () => {
+    await login(1);
+    assert.equal(await scalar("select count(*) from group_members"), 0);
+    assert.equal(await scalar("select count(*) from profiles"), 1);
+    await db.exec(`
+      update profiles set positions = array['FOR'], dominant_foot='Sağ',
+        shirt_number=10, player_setup_complete=true where id=auth.uid()
+    `);
+    assert.equal(await scalar("select player_setup_complete from profiles where id=auth.uid()"), true);
+    assert.equal((await scalar("select rpc_bootstrap_or_join_group($1)", invite)).group_id, group);
+    assert.equal(await scalar("select shirt_number from profiles where id=auth.uid()"), 10);
+    assert.equal(await scalar("select player_setup_complete from profiles where id=auth.uid()"), true);
+  });
+  for (let i = 2; i < 8; i++) {
     await login(i);
     assert.equal((await scalar("select rpc_bootstrap_or_join_group($1)", invite)).group_id, group);
   }

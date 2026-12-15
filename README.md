@@ -83,9 +83,9 @@ The test APK is in `build/app/outputs/flutter-apk/app-debug.apk`. For Play distr
 
 ## First group
 
-Select **Yeni hesap oluştur**, enter your name and username or email, then choose **Davetim yok, grup kuracağım**. The invitation code is optional. Without one the account opens with no group and can join later. Choose a group name and a password. The first member of that group becomes its owner. Share the invitation from **Profil → Yönetim paneli**. A player who already has an account can join from **Profil → Gruplarım**. Both the plain invitation code and an Abonman invitation link work. Match times are Turkish local time.
+Select **Yeni hesap oluştur** and enter your name, username or email, and password. Enter a group invitation code or link, leave it blank to join later, or choose **Davetim yok, grup kuracağım** and name a new group. Its first member becomes the owner. Share invitations from **Profil → Yönetim paneli**. Match times use Turkish local time.
 
-After signup, choose at least one position and your preferred foot. Your first selection is your main position. A shirt number and photo are optional. Change these later from **Profil → Düzenle** or **Profil → Profil fotoğrafı**.
+After signup, choose at least one position and your preferred foot. Your first selection is your main position. A shirt number and photo are optional. Players without a group then see [**Gruplarım**](docs/screenshots/join-later.png) and can join or create one. **Hesabımı sil** is available during setup, on the empty group screen and in **Profil**. Existing players can change groups from **Profil → Gruplarım** and edit their details from **Profil → Düzenle** or **Profil → Profil fotoğrafı**.
 
 Owners and admins create or edit seasons in **Profil → Yönetim paneli → Sezonlar**. Both dates are inclusive in Türkiye. The end date can be left open. Date changes also recalculate past matches. An active season opens by default in the standings and takes priority if ranges overlap. Without a matching active season, the most recently started matching season wins. Matches outside these dates appear in all-time statistics.
 

@@ -163,11 +163,11 @@ String inviteCode(String input) {
   return value.toUpperCase();
 }
 
-/// Custom links only open an installed app, so the code always leads.
+/// Keep the code usable on mobile even when the link opens in a browser.
 String inviteMessage(String group, String code) => [
   'Abonman’da $group grubuna katıl.',
   'Davet kodun: $code',
   '',
-  'Abonman’ı yükle. Hesap oluştururken ya da Profil → Gruplarım’da bu kodu gir.',
-  'Uygulama yüklüyse bu bağlantı doğrudan açar: ${appUrl}davet/$code',
+  'Bağlantıyı aç veya bu kodu hesap oluştururken ya da Gruplarım ekranında gir.',
+  '${appUrl}davet/$code',
 ].join('\n');

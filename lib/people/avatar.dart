@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:abonman/core.dart';
+import 'package:abonman/settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
@@ -25,9 +26,9 @@ Uint8List _encode(Uint8List rgba) {
   return result.length <= _limit ? result : img.encodeJpg(rgb, quality: 70);
 }
 
-Future<void> saveAvatar(Club club, Uint8List? jpeg) async {
-  final user = club.member['user_id'];
-  final old = club.profile['avatar_url'] as String?;
+Future<void> saveAvatar(Json profile, Uint8List? jpeg) async {
+  final String user = profile['id'];
+  final old = profile['avatar_url'] as String?;
   final storage = db.storage.from('player-avatars');
   String? path, url;
   if (jpeg != null) {
@@ -74,11 +75,11 @@ Future<void> saveAvatar(Club club, Uint8List? jpeg) async {
       }
     }
   }
-  await club.reload();
 }
 
 class AvatarEditor extends StatefulWidget {
-  const AvatarEditor({super.key});
+  const AvatarEditor(this.profile, {super.key});
+  final Json profile;
   @override
   State<AvatarEditor> createState() => _AvatarEditorState();
 }
@@ -142,7 +143,7 @@ class _AvatarEditorState extends State<AvatarEditor> {
   }
 
   Future<void> save({bool remove = false}) async {
-    final club = context.club;
+    final refresh = Preferences.of(context).refresh;
     if (remove) {
       final ok = await confirm(
         context,
@@ -158,7 +159,8 @@ class _AvatarEditorState extends State<AvatarEditor> {
       error = null;
     });
     try {
-      await saveAvatar(club, remove ? null : await crop());
+      await saveAvatar(widget.profile, remove ? null : await crop());
+      await refresh();
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
@@ -173,7 +175,7 @@ class _AvatarEditorState extends State<AvatarEditor> {
   @override
   Widget build(BuildContext context) {
     final source = image;
-    final user = context.club.profile;
+    final user = widget.profile;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

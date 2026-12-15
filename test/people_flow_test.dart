@@ -12,6 +12,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
 
 // A complete PostgREST response shape, including the nested match join.
 const player = <String, dynamic>{
+  'id': 'user',
   'display_name': 'İlker Özdemir',
   'member_id': '17',
   'user_id': 'user',
@@ -61,7 +62,7 @@ void main() {
   Widget page(Widget child) => Preferences(
     groups: [club.group],
     select: (_) async {},
-    refresh: () async {},
+    refresh: club.reload,
     theme: (_) {},
     child: ClubScope(
       club: club,
@@ -271,7 +272,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final before = reloads;
-    await tester.pumpWidget(page(const PlayerSetupPage()));
+    await tester.pumpWidget(page(const PlayerSetupPage(player)));
     await tester.pumpAndSettle();
     Future<void> tap(String text) async {
       final target = find.text(text);

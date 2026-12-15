@@ -23,7 +23,7 @@ class ProfilePage extends StatelessWidget {
         ? null
         : user?.email;
     final c = context.c;
-    void photo() => sheet<void>(context, const AvatarEditor());
+    void photo() => sheet<void>(context, AvatarEditor(p));
     void edit() => sheet<void>(context, _EditProfile(p));
     return RefreshIndicator(
       onRefresh: club.reload,
@@ -172,10 +172,7 @@ class ProfilePage extends StatelessWidget {
             },
           ),
           gap,
-          TextButton(
-            onPressed: () => sheet<void>(context, const _DeleteAccount()),
-            child: Text('Hesabımı sil', style: TextStyle(color: c.danger)),
-          ),
+          const DeleteAccountButton(),
         ],
       ),
     );
@@ -197,11 +194,11 @@ class _Link extends StatelessWidget {
 }
 
 class PlayerSetupPage extends StatelessWidget {
-  const PlayerSetupPage({super.key});
+  const PlayerSetupPage(this.profile, {super.key});
+  final Json profile;
 
   @override
   Widget build(BuildContext context) {
-    final club = context.dependOnInheritedWidgetOfExactType<ClubScope>()!.club;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -209,7 +206,7 @@ class PlayerSetupPage extends StatelessWidget {
             padding: const EdgeInsets.all(20),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 480),
-              child: _EditProfile(club.profile, firstRun: true),
+              child: _EditProfile(profile, firstRun: true),
             ),
           ),
         ),
@@ -263,9 +260,9 @@ class _EditProfileState extends State<_EditProfile> {
       );
       return;
     }
-    final club = context.club;
+    final refresh = Preferences.of(context).refresh;
     final handle = username.trim().toLowerCase();
-    final id = club.member['user_id'];
+    final String id = widget.profile['id'];
     FocusScope.of(context).unfocus();
     setState(() {
       saving = true;
@@ -288,7 +285,7 @@ class _EditProfileState extends State<_EditProfile> {
           .eq('id', id)
           .select('id')
           .single();
-      await club.reload();
+      await refresh();
       if (!mounted) return;
       if (widget.firstRun) {
         setState(() => saving = false);
@@ -340,7 +337,10 @@ class _EditProfileState extends State<_EditProfile> {
                         icon: const Icon(LucideIcons.image, size: 18),
                         onPressed: saving
                             ? null
-                            : () => sheet<void>(context, const AvatarEditor()),
+                            : () => sheet<void>(
+                                context,
+                                AvatarEditor(widget.profile),
+                              ),
                         label: Text(
                           widget.profile['avatar_url'] == null
                               ? 'Fotoğraf ekle'
@@ -455,16 +455,37 @@ class _EditProfileState extends State<_EditProfile> {
             onPressed: save,
           ),
           if (widget.firstRun)
-            TextButton(
-              onPressed: saving
-                  ? null
-                  : () => db.auth.signOut(scope: SignOutScope.local),
-              child: const Text('Çıkış yap'),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 12,
+              children: [
+                TextButton(
+                  onPressed: saving
+                      ? null
+                      : () => db.auth.signOut(scope: SignOutScope.local),
+                  child: const Text('Çıkış yap'),
+                ),
+                DeleteAccountButton(enabled: !saving),
+              ],
             ),
         ],
       ),
     );
   }
+}
+
+class DeleteAccountButton extends StatelessWidget {
+  const DeleteAccountButton({super.key, this.enabled = true});
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: enabled
+        ? () => sheet<void>(context, const _DeleteAccount())
+        : null,
+    style: TextButton.styleFrom(foregroundColor: context.c.danger),
+    child: const Text('Hesabımı sil'),
+  );
 }
 
 class _DeleteAccount extends StatefulWidget {

@@ -77,7 +77,7 @@ void main() {
   test('Shared invitations lead with the code and round-trip the link', () {
     final text = inviteMessage('Salı Maçı', 'A1B2C3D4');
     expect(text.split('\n')[1], 'Davet kodun: A1B2C3D4');
-    expect(inviteCode(text.split(' ').last), 'A1B2C3D4');
+    expect(inviteCode(text.split('\n').last), 'A1B2C3D4');
   });
   testWidgets(
     'Sign-in validation and group creation are reachable on a phone',

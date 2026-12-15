@@ -80,6 +80,7 @@ class _AbonmanState extends State<Abonman> {
   bool loaded = false, failed = false;
   List<Json> memberships = [];
   Club? current;
+  Json? ungroupedProfile;
   String invitation = '';
   String? match;
 
@@ -117,6 +118,7 @@ class _AbonmanState extends State<Abonman> {
       uid = id;
       nav = GlobalKey();
       current = null;
+      ungroupedProfile = null;
       memberships = [];
       loaded = false;
       failed = false;
@@ -198,6 +200,11 @@ class _AbonmanState extends State<Abonman> {
               .firstOrNull ??
           rows.where((m) => m['group_id'] == preferred).firstOrNull ??
           rows.firstOrNull;
+      // A new account can complete its profile before joining a group.
+      final ownProfile = member == null
+          ? await db.from('profiles').select().eq('id', id).single()
+          : null;
+      if (!mounted || epoch != generation) return;
       // Keep the same Club when nothing changed so open tabs keep their state.
       final next = member == null
           ? null
@@ -214,6 +221,7 @@ class _AbonmanState extends State<Abonman> {
       setState(() {
         if (current?.id != next?.id || selected != null) nav = GlobalKey();
         current = next;
+        ungroupedProfile = ownProfile;
         memberships = rows;
         loaded = true;
       });
@@ -232,6 +240,7 @@ class _AbonmanState extends State<Abonman> {
   @override
   Widget build(BuildContext context) {
     final club = current;
+    final profile = club?.profile ?? ungroupedProfile;
     final home = uid == null
         ? AuthPage(key: ValueKey(invitation), invite: invitation)
         : !loaded
@@ -240,6 +249,8 @@ class _AbonmanState extends State<Abonman> {
               child: failed ? LoadError(reload) : const LoadingView(),
             ),
           )
+        : profile != null && profile['player_setup_complete'] == false
+        ? PlayerSetupPage(profile)
         : club == null
         ? Scaffold(
             appBar: AppBar(
@@ -268,12 +279,12 @@ class _AbonmanState extends State<Abonman> {
                   ),
                   const SizedBox(height: 24),
                   JoinForm(key: ValueKey(invitation), invite: invitation),
+                  const SizedBox(height: 24),
+                  const Center(child: DeleteAccountButton()),
                 ],
               ),
             ),
           )
-        : club.needsPlayerSetup
-        ? const PlayerSetupPage()
         : const Home();
     return Preferences(
       groups: memberships.map<Json>((m) => m['groups']).toList(),
