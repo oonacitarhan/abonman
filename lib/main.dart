@@ -12,9 +12,6 @@ import 'matches/matches.dart';
 import 'people/people.dart';
 import 'settings.dart';
 
-const backend = String.fromEnvironment('SUPABASE_URL');
-const publicKey = String.fromEnvironment('SUPABASE_ANON_KEY');
-
 class SessionStore extends LocalStorage {
   final storage = const FlutterSecureStorage();
   final key = 'session.${Uri.parse(backend).host}';

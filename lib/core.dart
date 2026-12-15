@@ -14,6 +14,8 @@ export 'theme.dart';
 export 'widgets.dart';
 
 typedef Json = Map<String, dynamic>;
+const backend = String.fromEnvironment('SUPABASE_URL');
+const publicKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 SupabaseClient get db => Supabase.instance.client;
 const appUrl = 'abonman://';
 

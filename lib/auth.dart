@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import 'core.dart';
+import 'password_reset.dart';
 import 'people/people.dart';
 import 'settings.dart';
 
@@ -219,6 +220,28 @@ class _AuthPageState extends State<AuthPage> {
                         onPressed: () => setState(() => hide = !hide),
                       ),
                     ),
+                    if (!register)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () async {
+                            FocusScope.of(context).unfocus();
+                            final address = await push<String>(
+                              context,
+                              PasswordResetPage(initialEmail: identifier.text),
+                            );
+                            if (!context.mounted || address == null) return;
+                            identifier.text = address;
+                            password.clear();
+                            setState(() => error = null);
+                            toast(
+                              context,
+                              'Şifren değişti. Yeni şifrenle giriş yapabilirsin.',
+                            );
+                          },
+                          child: const Text('Şifremi unuttum'),
+                        ),
+                      ),
                     if (error != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 16),

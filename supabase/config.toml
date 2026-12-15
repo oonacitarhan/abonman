@@ -1,5 +1,9 @@
 project_id = "abonman"
 
+[auth.email.template.recovery]
+subject = "Abonman şifre sıfırlama kodun"
+content_path = "./supabase/templates/recovery.html"
+
 # Public endpoints check credentials and throttle requests in the function.
 [functions.password-register]
 verify_jwt = false

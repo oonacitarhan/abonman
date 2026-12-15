@@ -69,6 +69,17 @@ After signup, choose at least one position and your preferred foot. Your first s
 
 Owners and admins create or edit seasons in **Profil → Yönetim paneli → Sezonlar**. Both dates are inclusive in Türkiye. The end date can be left open. Date changes also recalculate past matches. An active season opens by default in the standings and takes priority if ranges overlap. Without a matching active season, the most recently started matching season wins. Matches outside these dates appear in all-time statistics.
 
+## Password recovery
+
+Players who registered with an email address can use **Şifremi unuttum**. Enter the code in the app, choose a new password and sign in again. Username-only accounts have no recovery mailbox.
+
+Configure this once per Supabase project. The iOS and Android builds use the existing client `.env` unchanged.
+
+1. Verify a sender with the email provider and activate transactional SMTP. For Brevo, use its [SMTP setup](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP). Use a dedicated SMTP key for Abonman.
+2. In Supabase Authentication → Emails → SMTP Settings, enable custom SMTP. Set the verified address, sender name **Abonman**, host `smtp-relay.brevo.com`, port `587`, Brevo SMTP login and SMTP key. Store the key only in the provider and Supabase settings. Leave link tracking off.
+3. On the hosted project, set **Reset password** under Email Templates to [recovery.html](supabase/templates/recovery.html) with subject **Abonman şifre sıfırlama kodun**. The app expects the numeric `{{ .Token }}`. The local template configuration in `supabase/config.toml` does not change the hosted project.
+4. Test with a separate email account you control. Confirm a bad code fails, a correct one allows a new password, and the old password stops working. Check SMTP delivery logs and Supabase rate limits if delivery fails.
+
 ## Backend maintainers only
 
 Existing mobile clients need only the configured project. For a **new empty project** apply migrations 0001–0014 in order using the Supabase CLI, then deploy the functions from the repository root.
@@ -84,7 +95,7 @@ supabase functions deploy delete-account
 
 Before updating an existing project compare migration history by name and SQL. The hosted project's original migration IDs are timestamps while repository files use sequential prefixes. Avoid replaying earlier migrations. The Edge runtime supplies SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY. Public sign-in and registration validate requests and apply rate limits server-side. Account deletion verifies both the bearer session and password. Group ownership must be transferred before deleting an owner who still has other members.
 
-The inherited immediate sign-in registration flow does not verify email ownership. Treat email as a login identifier. Before public distribution plan email verification and recovery, abuse monitoring, and a privacy review. Custom URLs (`abonman://davet/CODE`, `abonman://mac/UUID`) require the app and some chat clients display them as plain text. Native push and verified HTTPS links need additional platform and domain configuration. Realtime currently updates the open app. Old web deployments, if any, must be retired separately.
+The inherited immediate sign-in registration flow does not verify email ownership. Anyone who controls the registered mailbox can recover the account. Before public distribution add signup email verification, abuse monitoring, and a privacy review. Custom URLs (`abonman://davet/CODE`, `abonman://mac/UUID`) require the app and some chat clients display them as plain text. Native push and verified HTTPS links need additional platform and domain configuration. Realtime currently updates the open app. Old web deployments, if any, must be retired separately.
 
 ## Verification
 
