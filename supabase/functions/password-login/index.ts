@@ -4,10 +4,11 @@ import {
   guard,
   invalid,
   limited,
+  serve,
   unavailable,
 } from "../_shared/auth.ts";
 
-Deno.serve(async (request) => {
+serve(async (request) => {
   const blocked = await guard(request, "login");
   if (blocked) return blocked;
   const body = await request.json().catch(() => null);

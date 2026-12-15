@@ -1,6 +1,6 @@
 # Abonman
 
-Private Turkish football groups, squads and season results on Android and iOS. Both platforms use one Flutter project and one Supabase backend. The app runs without a web server.
+Private Turkish football groups, squads and season results on Android, iOS and [the web](https://abonman.vercel.app). All three use the same Flutter project, Supabase accounts and group data. Vercel serves the compiled web app.
 
 | Maçlar | Takımlar | Oyuncu kartı |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Ask the project owner for the client `.env` and place it here. If you received `
 
 For changes, start a branch from an up-to-date `main`, run the checks under Verification and open a pull request. Keep signing settings and local files out of commits. Both devices use the same live database. Coordinate backend changes before applying migrations or deploying functions.
 
-## Run on either platform
+## Run locally
 
 1. Install Flutter **3.50.3** stable (Dart 3.14.3). Use the same SDK on both computers and commit `pubspec.lock`.
 2. Clone the repository or unzip the source. Put the shared **.env** next to **pubspec.yaml**. Finder hides dotfiles by default. Press Cmd + Shift + . to show them.
@@ -36,7 +36,18 @@ flutter run --dart-define-from-file=.env
 
 Pass `-d DEVICE_ID` when there are multiple devices. Rebuild after changing .env. To use the VS Code Flutter extension, select the Abonman launch configuration.
 
-The file has only **SUPABASE_URL** and **SUPABASE_ANON_KEY**. The second value can be a publishable key or legacy anon key. The values are compiled into the app. Never put service-role keys, database passwords, signing credentials, login lookup keys or Vercel tokens here. The mobile build needs no Supabase dashboard login. Friends who use the same file will see the same backend, so create a separate test group or use a separate Supabase project for destructive testing.
+The shared `.env` contains the public **SUPABASE_URL**, **SUPABASE_ANON_KEY** (publishable key) and **WEB_URL** (HTTPS origin without a trailing slash). **VERCEL_ORG_ID** and **VERCEL_PROJECT_ID** identify the deployment for maintainers. These IDs grant no access. Never put service-role keys, database passwords, signing credentials or Vercel tokens here. Local builds need no dashboard login. Use a separate group for tests and an isolated database for destructive testing.
+
+### Web and Vercel
+
+```sh
+flutter run -d chrome --dart-define-from-file=.env
+flutter build web --release --no-web-resources-cdn --web-content-hash --dart-define-from-file=.env
+```
+
+The Vercel project **abonman** deploys pushes to `main` at [abonman.vercel.app](https://abonman.vercel.app). It uses `vercel.json` and `tool/build_web.sh` to build the pinned Flutter release and serve only `build/web`. Configure the three public app values above in Vercel project settings. Keep the shared file out of Git. The account functions accept the production origin and HTTP localhost development servers. Preview domains need explicit approval in `supabase/functions/_shared/cors.ts` before testing username login, signup or account deletion there.
+
+Shared links use `/davet/CODE` and `/mac/UUID`. A direct visit or refresh loads Flutter. Players can paste the same invitation code in the mobile app. Old `abonman://` links still work on installed devices.
 
 ### iPhone and iPad
 
@@ -93,7 +104,7 @@ supabase functions deploy delete-account
 
 Before updating an existing project compare migration history by name and SQL. The hosted project's original migration IDs are timestamps while repository files use sequential prefixes. Avoid replaying earlier migrations. The Edge runtime supplies SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY. Public sign-in and registration validate requests and apply rate limits server-side. Account deletion verifies both the bearer session and password. Group ownership must be transferred before deleting an owner who still has other members.
 
-The inherited immediate sign-in registration flow does not verify email ownership. Treat email as a login identifier. Before public distribution plan email verification and recovery, abuse monitoring, and a privacy review. Custom URLs (`abonman://davet/CODE`, `abonman://mac/UUID`) require the app and some chat clients display them as plain text. Native push and verified HTTPS links need additional platform and domain configuration. Realtime currently updates the open app. Old web deployments, if any, must be retired separately.
+Registration signs players in immediately without verifying email ownership. Treat email as a login identifier. Before broader distribution review signup abuse controls and privacy. HTTPS links open the web app. Native push and automatic handoff to installed apps need additional platform configuration. Realtime currently updates the open app.
 
 ## Verification
 
@@ -101,7 +112,10 @@ The inherited immediate sign-in registration flow does not verify email ownershi
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test
+deno test supabase/tests/cors_test.ts
 ```
+
+For browser tests, run `flutter test --platform chrome --dart-define-from-file=.env test/web_test.dart`. On Windows, Flutter 3.50.3's test server can return 404 for CanvasKit and stall before the tests start. If this happens, use the Chrome run command above. Check that an invitation opens registration with the code filled in when signed out. After signing in, resize the window and check that **Kadro** opens from both the sidebar and the bottom tabs.
 
 Optional isolated PostgreSQL tests use Node.js and a disposable PGlite database. No live data or user credentials are needed.
 
@@ -110,4 +124,4 @@ npm install --prefix supabase/tests --no-save --no-package-lock @electric-sql/pg
 node --test supabase/tests/match-flow.test.cjs
 ```
 
-Before releases, test two devices with different accounts in a private group. Fill a 3v3, join as seventh player, withdraw a starter and check the promotion. Check team swaps, results, anonymous voting, image sharing, photo permissions and session persistence on both platforms.
+Before releases, test two devices with different accounts in a private group. Fill a 3v3, join as seventh player, withdraw a starter and check the promotion. Check team swaps, results, anonymous voting, image sharing, photo permissions and session persistence on Android, iOS and web.

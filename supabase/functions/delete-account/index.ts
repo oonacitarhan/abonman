@@ -3,10 +3,11 @@ import {
   clientForRequest,
   guard,
   replyError,
+  serve,
   unavailable,
 } from "../_shared/auth.ts";
 
-Deno.serve(async (request) => {
+serve(async (request) => {
   const blocked = await guard(request, "delete");
   if (blocked) return blocked;
   const token = request.headers.get("Authorization")?.match(/^Bearer (.+)$/i)

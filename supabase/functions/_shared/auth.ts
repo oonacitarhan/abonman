@@ -1,4 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
+import { withCors } from "./cors.ts";
+
+export const serve = (handler: (request: Request) => Promise<Response>) =>
+  Deno.serve(withCors(handler));
 
 const options = {
   auth: {

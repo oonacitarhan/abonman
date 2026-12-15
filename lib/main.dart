@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -54,7 +55,7 @@ Future<void> main() async {
     url: backend,
     publishableKey: publicKey,
     authOptions: FlutterAuthClientOptions(
-      localStorage: SessionStore(),
+      localStorage: kIsWeb ? null : SessionStore(),
       detectSessionInUri: false,
     ),
   );
@@ -124,15 +125,14 @@ class _AbonmanState extends State<Abonman> {
   }
 
   void handleUri(Uri link) {
-    if (link.scheme != 'abonman' || link.pathSegments.length != 1) return;
-    final token = link.pathSegments.single;
-    if (link.host == 'davet' && RegExp(r'^[a-zA-Z0-9]{8}$').hasMatch(token)) {
-      setState(() => invitation = token.toUpperCase());
-    } else if (link.host == 'mac' &&
-        RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(token)) {
-      match = token;
+    final target = parseAppLink(link);
+    if (target == null) return;
+    if (target.route == 'davet') {
+      setState(() => invitation = target.token);
+      match = null;
     } else {
-      return;
+      invitation = '';
+      match = target.token;
     }
     openLink();
   }
@@ -299,9 +299,34 @@ class _AbonmanState extends State<Abonman> {
                 systemNavigationBarColor: ctx.c.ground,
                 systemNavigationBarContrastEnforced: false,
               ),
-          child: club == null ? child! : ClubScope(club: club, child: child!),
+          child: _AppViewport(
+            child: club == null ? child! : ClubScope(club: club, child: child!),
+          ),
         ),
         home: home,
+      ),
+    );
+  }
+}
+
+class _AppViewport extends StatelessWidget {
+  const _AppViewport({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!kIsWeb || MediaQuery.sizeOf(context).width <= 960) return child;
+    return ColoredBox(
+      color: context.c.ground,
+      child: Center(
+        child: SizedBox(
+          width: 960,
+          child: MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(size: Size(960, MediaQuery.sizeOf(context).height)),
+            child: child,
+          ),
+        ),
       ),
     );
   }
@@ -318,36 +343,113 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     final club = context.dependOnInheritedWidgetOfExactType<ClubScope>()!.club;
+    final content = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: KeyedSubtree(
+          key: ValueKey(club),
+          child: const [
+            MatchesPage(),
+            RosterPage(),
+            StatsPage(),
+            ProfilePage(),
+          ][tab],
+        ),
+      ),
+    );
+    void select(int i) => setState(() => tab = i);
     return PopScope(
       canPop: tab == 0,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) setState(() => tab = 0);
       },
-      child: Scaffold(
-        body: SafeArea(
-          bottom: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: KeyedSubtree(
-                key: ValueKey(club),
-                child: const [
-                  MatchesPage(),
-                  RosterPage(),
-                  StatsPage(),
-                  ProfilePage(),
-                ][tab],
-              ),
-            ),
-          ),
-        ),
-        bottomNavigationBar: TabStrip(
-          index: tab,
-          onSelect: (i) => setState(() => tab = i),
-        ),
-      ),
+      child: AppNavigation(index: tab, onSelect: select, content: content),
     );
   }
+}
+
+class AppNavigation extends StatelessWidget {
+  const AppNavigation({
+    super.key,
+    required this.index,
+    required this.onSelect,
+    required this.content,
+  });
+  final int index;
+  final ValueChanged<int> onSelect;
+  final Widget content;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 900;
+    return Scaffold(
+      body: SafeArea(
+        bottom: wide,
+        child: wide
+            ? Row(
+                children: [
+                  _WebMenu(index: index, onSelect: onSelect),
+                  VerticalDivider(width: 1, color: context.c.line),
+                  Expanded(child: content),
+                ],
+              )
+            : content,
+      ),
+      bottomNavigationBar: wide
+          ? null
+          : TabStrip(index: index, onSelect: onSelect),
+    );
+  }
+}
+
+class _WebMenu extends StatelessWidget {
+  const _WebMenu({required this.index, required this.onSelect});
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 228,
+    child: ListView(
+      padding: const EdgeInsets.fromLTRB(12, 28, 20, 20),
+      children: [
+        Row(
+          children: [
+            Image.asset('assets/mark.png', width: 40, height: 40),
+            const SizedBox(width: 10),
+            const Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Abonman',
+                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 32),
+        for (final (i, (title, icon)) in TabStrip.tabs.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: ListTile(
+              leading: Icon(icon, size: 21),
+              selected: i == index,
+              selectedColor: context.c.accent,
+              selectedTileColor: context.c.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              title: Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () => onSelect(i),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class TabStrip extends StatelessWidget {

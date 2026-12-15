@@ -3,6 +3,7 @@ import {
   clientForRequest,
   guard,
   replyError,
+  serve,
   unavailable,
 } from "../_shared/auth.ts";
 import { z } from "npm:zod@4.6.7";
@@ -37,7 +38,7 @@ const signupSchema = z.object({
 
 const denied = () => replyError("Kayıt isteği doğrulanamadı.", 403);
 
-Deno.serve(async (request) => {
+serve(async (request) => {
   const blocked = await guard(request, "register");
   if (blocked) return blocked;
   const parsed = signupSchema.safeParse(await request.json().catch(() => null));

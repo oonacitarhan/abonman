@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B0F0D">
+  <meta name="description" content="Halı saha grubunla maç planla, kadroya katıl ve sezon istatistiklerini takip et.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Abonman">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Abonman</title>
+  <style>
+    body { margin: 0; background: #0b0f0d; color: #f2f6f3; font: 16px system-ui, sans-serif; }
+    #boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; }
+    #boot img { border-radius: 16px; }
+    #boot a { color: #b8f838; }
+  </style>
+</head>
+<body>
+  <div id="boot" role="status">
+    <img src="icons/Icon-192.png" width="72" height="72" alt="Abonman">
+    <noscript>Abonman’ı açmak için tarayıcında JavaScript’i etkinleştir.</noscript>
+  </div>
+  <script>
+    const boot = document.getElementById('boot');
+    const slow = setTimeout(() => {
+      const retry = document.createElement('a');
+      retry.href = location.href;
+      retry.textContent = 'Yükleme uzun sürdü. Yeniden dene';
+      boot.append(retry);
+    }, 20000);
+    window.addEventListener('flutter-first-frame', () => {
+      clearTimeout(slow);
+      boot.remove();
+    }, {once: true});
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
