@@ -13,7 +13,7 @@ class AuthPage extends StatefulWidget {
 
 class _AuthPageState extends State<AuthPage> {
   late bool register = widget.invite.isNotEmpty;
-  bool hide = true, create = false;
+  bool hide = true, create = false, submitting = false;
   String? error;
   final identifier = TextEditingController(),
       password = TextEditingController(),
@@ -30,8 +30,12 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Future<void> submit() async {
+    if (submitting) return;
     FocusScope.of(context).unfocus();
-    setState(() => error = null);
+    setState(() {
+      error = null;
+      submitting = true;
+    });
     final id = identifier.text.trim().toLowerCase();
     final secret = password.text;
     try {
@@ -79,6 +83,8 @@ class _AuthPageState extends State<AuthPage> {
       TextInput.finishAutofillContext();
     } catch (e) {
       if (mounted) setState(() => error = errorText(e));
+    } finally {
+      if (mounted) setState(() => submitting = false);
     }
   }
 
@@ -100,6 +106,9 @@ class _AuthPageState extends State<AuthPage> {
       keyboardType: keyboard,
       autofillHints: fill == null ? null : [fill],
       obscureText: controller == password && hide,
+      onSubmitted: controller == password && !submitting
+          ? (_) => submit()
+          : null,
       textInputAction: controller == password
           ? TextInputAction.done
           : TextInputAction.next,
@@ -233,7 +242,7 @@ class _AuthPageState extends State<AuthPage> {
                     const SizedBox(height: 6),
                     ActionButton(
                       register ? 'Hesap oluştur' : 'Giriş yap',
-                      onPressed: submit,
+                      onPressed: submitting ? null : submit,
                     ),
                     const SizedBox(height: 6),
                     Center(

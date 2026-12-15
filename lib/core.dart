@@ -1,5 +1,6 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:http/http.dart' show ClientException;
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -15,7 +16,36 @@ export 'widgets.dart';
 
 typedef Json = Map<String, dynamic>;
 SupabaseClient get db => Supabase.instance.client;
-const appUrl = 'abonman://';
+const _webUrl = String.fromEnvironment('WEB_URL');
+String get appUrl {
+  if (_webUrl.startsWith('https://')) return '${Uri.parse(_webUrl).origin}/';
+  return kIsWeb ? '${Uri.base.origin}/' : 'abonman://';
+}
+
+({String route, String token})? parseAppLink(Uri link) {
+  final path = link.pathSegments;
+  final String route;
+  if (link.scheme == 'abonman' && path.length == 1) {
+    route = link.host;
+  } else if ((link.isScheme('https') || link.isScheme('http')) &&
+      path.length == 2 &&
+      link.host.isNotEmpty &&
+      (link.origin == _webUrl || (kIsWeb && link.origin == Uri.base.origin))) {
+    route = path.first;
+  } else {
+    return null;
+  }
+  final token = path.last;
+  if (route == 'davet' && RegExp(r'^[a-zA-Z0-9]{8}$').hasMatch(token)) {
+    return (route: route, token: token.toUpperCase());
+  }
+  if (route == 'mac' &&
+      RegExp(r'^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$')
+          .hasMatch(token)) {
+    return (route: route, token: token);
+  }
+  return null;
+}
 
 DateTime turkeyTime(DateTime utc) => utc.toUtc().add(const Duration(hours: 3));
 String playerName(Json member) =>
@@ -91,7 +121,7 @@ extension AbonmanContext on BuildContext {
 
 String errorText(Object error) {
   if (error is FormatException && error.source == null) return error.message;
-  if (error is SocketException || error is AuthRetryableFetchException) {
+  if (error is ClientException || error is AuthRetryableFetchException) {
     return 'Bağlantını kontrol edip tekrar dene.';
   }
   if (error is FunctionException &&
@@ -178,10 +208,20 @@ Future<void> shareText(BuildContext context, String text) async {
     await SharePlus.instance.share(
       ShareParams(
         text: text,
+        mailToFallbackEnabled: !kIsWeb,
         sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
       ),
     );
   } catch (_) {
+    if (kIsWeb) {
+      try {
+        await Clipboard.setData(ClipboardData(text: text));
+        if (context.mounted) toast(context, 'Panoya kopyalandı.');
+        return;
+      } catch (_) {
+        // Clipboard access can be denied by the browser.
+      }
+    }
     if (context.mounted) toast(context, 'Paylaşım ekranı açılamadı.');
   }
 }

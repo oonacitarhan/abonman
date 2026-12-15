@@ -1,6 +1,6 @@
 # Abonman
 
-Abonman is a Turkish-language Flutter app for private amateur football groups. A player can belong to several groups, organize a weekly match with one and play in another. Start with 100–200 players across groups. Invitations stay private. There is no public marketplace or paid tier.
+Abonman is a Turkish-language Flutter app for private amateur football groups on Android, iOS and the web. A player can belong to several groups, organize a weekly match with one and play in another. Start with 100–200 players across groups. Invitations stay private. There is no public marketplace or paid tier.
 
 ## First use
 
@@ -25,4 +25,4 @@ The draw and the pitch balance indicator use the same calculation. The team-aver
 
 ## Boundaries
 
-Keep match-day actions fast, readable one-handed, and usable in a dark venue. Use natural Turkish copy and complete Turkish glyphs. No mini-games, public discovery, payments or match galleries. Native sharing uses the OS share sheet. The custom links require an installed app, so always include the invitation code in text. Realtime updates require an active app. Native background push is a separate integration.
+Keep match-day actions fast, readable one-handed, and usable in a dark venue. Use natural Turkish copy and complete Turkish glyphs. No mini-games, public discovery, payments or match galleries. Wide browser windows use a side menu for the same four destinations. Shared invitations include an HTTPS link and a plain code for existing app installs. Match links require group membership. Realtime updates require an active app. Native background push is a separate integration.

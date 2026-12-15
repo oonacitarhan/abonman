@@ -1,0 +1,17 @@
+.env
+.env.*
+.agents
+.dart_tool
+.idea
+artifacts
+build
+android
+ios
+supabase
+test
+docs
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pem
+demo-accounts.local.csv
