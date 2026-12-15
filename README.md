@@ -6,7 +6,7 @@ Private Turkish football groups, squads and season results on Android and iOS. B
 | --- | --- | --- |
 | ![Match list](docs/screenshots/maclar-dark.png) | ![Pitch](docs/screenshots/game_pitch.png) | ![Card](docs/screenshots/people_dark.png) |
 
-These previews use sample players and scores. See [player setup](docs/screenshots/player-setup.png), [season dates](docs/screenshots/season-editor.png), the [light theme](docs/screenshots/maclar-light.png) and [voting](docs/screenshots/game_vote.png).
+These previews use sample players and scores. See the roster in [dark](docs/screenshots/roster-dark.png) and [light](docs/screenshots/roster-light.png) themes, [player setup](docs/screenshots/player-setup.png), [season dates](docs/screenshots/season-editor.png), the [light match list](docs/screenshots/maclar-light.png) and [voting](docs/screenshots/game_vote.png).
 
 ## Joining the project on a Mac
 
@@ -71,7 +71,7 @@ Owners and admins create or edit seasons in **Profil → Yönetim paneli → Sez
 
 ## Backend maintainers only
 
-Existing mobile clients need only the configured project. For a **new empty project** apply migrations 0001–0013 in order using the Supabase CLI, then deploy the functions from the repository root.
+Existing mobile clients need only the configured project. For a **new empty project** apply migrations 0001–0014 in order using the Supabase CLI, then deploy the functions from the repository root.
 
 ```sh
 supabase login

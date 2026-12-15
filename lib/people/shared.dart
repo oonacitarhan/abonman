@@ -195,8 +195,9 @@ class QuickFilter extends StatelessWidget {
 }
 
 class ResultMarks extends StatelessWidget {
-  const ResultMarks(this.results, {super.key});
+  const ResultMarks(this.results, {super.key, this.cellWidth});
   final List results;
+  final double? cellWidth;
   @override
   Widget build(BuildContext context) {
     final c = context.c;
@@ -208,13 +209,18 @@ class ResultMarks extends StatelessWidget {
       children: [
         for (final r in results)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            width: cellWidth,
+            padding: EdgeInsets.symmetric(
+              horizontal: cellWidth == null ? 6 : 0,
+              vertical: 3,
+            ),
             decoration: BoxDecoration(
               color: c.tint(colors[r] ?? c.secondary),
               borderRadius: BorderRadius.circular(5),
             ),
             child: Text(
               r,
+              textAlign: TextAlign.center,
               semanticsLabel: labels[r],
               style: TextStyle(
                 fontWeight: FontWeight.bold,

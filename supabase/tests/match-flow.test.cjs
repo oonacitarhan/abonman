@@ -147,6 +147,9 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.equal(await scalar("select count(*) from match_registrations"), 0);
     assert.equal(await scalar("select count(*) from match_activity_log"), 0);
     assert.equal(await scalar("select count(*) from profiles"), 1);
+    await assert.rejects(rows("select * from rpc_get_roster_form($1)", group), /üye/);
+    assert.deepEqual(await rows("select recent_form, avg_rating from rpc_get_roster_form($1)", second.group_id),
+      [{ recent_form: [], avg_rating: null }]);
     await assert.rejects(scalar("select rpc_join_match($1)", match), /üye/);
     const other = await scalar("select rpc_bootstrap_or_join_group($1)", invite);
     assert.equal(other.group_id, group);
@@ -216,6 +219,36 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     await assert.rejects(db.query("update seasons set end_date='2030-12-18' where id=$1", [winter]), /seasons_date_order_chk/);
     await db.query("update seasons set start_date='2000-01-01',end_date=null where id=$1", [winter]);
     assert.equal((await scalar("select rpc_get_leaderboard($1,$2)", group, winter)).completed_matches_count, 1);
+  });
+
+  await t.test("roster averages only revealed scores in the last three appearances", async () => {
+    await db.exec("reset role");
+    const members = await rows("select id from group_members where group_id=$1 and user_id<>$2 order by id limit 2", group, users[0]);
+    // Four appearances, a newer waitlist slot and a match still open.
+    // Only the middle two ratings (3 and 5) should count, despite differing vote totals.
+    for (const [i, team, a, b, score] of [
+      [0, "B", 4, 1, 2], [1, "A", 5, 2, 6], [2, "B", 2, 2, 10],
+      [3, "B", 4, 2, 4], [4, null, 3, 3, null], [5, "A", null, null, null],
+    ]) {
+      const id = await scalar(`
+        insert into matches (group_id,title,kickoff_at,status,score_a,score_b,voting_closes_at)
+        values ($1,'Form',now()+($2::int+10)*interval '1 day',$3,$4,$5,now()+
+          case when $2 = 3 then interval '1 day' else interval '-1 day' end) returning id
+      `, group, i, i === 5 ? "open" : "completed", a, b);
+      await db.query(`insert into match_registrations(match_id,member_id,team,status)
+        values ($1,$2,$3,$4)`, [id,owner.member_id,team,team ? "main" : "waitlist"]);
+      if (score === null) continue;
+      for (const voter of members.slice(0, i === 1 ? 2 : 1)) {
+        await db.query("insert into match_registrations(match_id,member_id,team) values ($1,$2,'A')", [id,voter.id]);
+        await db.query(`insert into match_ratings(match_id,target_member_id,voter_member_id,score)
+          values ($1,$2,$3,$4)`, [id,owner.member_id,voter.id,score]);
+      }
+    }
+    await db.exec("set role authenticated");
+    await login(0);
+    const result = await rows("select * from rpc_get_roster_form($1) where member_id=$2", group, owner.member_id);
+    assert.deepEqual(result[0].recent_form, ["G","B","M"]);
+    assert.equal(Number(result[0].avg_rating), 4);
   });
 
   await t.test("account closure protects the last owner of a group with players", async () => {

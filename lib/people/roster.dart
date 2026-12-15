@@ -1,4 +1,5 @@
 import 'package:abonman/core.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
 import 'data.dart';
 import 'player.dart';
@@ -13,7 +14,7 @@ class RosterPage extends StatefulWidget {
 class _RosterPageState extends State<RosterPage> {
   final search = TextEditingController();
   String position = '';
-  String sort = 'overall';
+  String sort = 'avg_rating';
 
   @override
   void dispose() {
@@ -24,14 +25,15 @@ class _RosterPageState extends State<RosterPage> {
   @override
   Widget build(BuildContext context) {
     final club = context.club, c = context.c;
-    final showScores = club.enabled('attribute_cards');
+    final showAverage = club.enabled('voting');
+    final selected = !showAverage && sort == 'avg_rating' ? 'wins' : sort;
     return GroupData<List<Json>>(
-      load: fetchCards,
+      load: fetchRosterForm,
       builder: (players, refresh) {
         final guests = players.where((p) => p['is_guest'] == true).length;
-        final fields = switch (showScores ? sort : 'name') {
-          'overall' => ['overall', 'vote_count'],
-          'votes' => ['vote_count', 'overall'],
+        final fields = switch (selected) {
+          'avg_rating' => ['avg_rating', 'wins'],
+          'wins' => ['wins', if (showAverage) 'avg_rating'],
           _ => <String>[],
         };
         final rows =
@@ -60,17 +62,15 @@ class _RosterPageState extends State<RosterPage> {
                       '${players.length - guests} üye',
                       if (guests > 0) '$guests misafir',
                     ].join(' · '),
-                    trailing: showScores
-                        ? SortMenu(
-                            const {
-                              'overall': 'Genel puan',
-                              'votes': 'Oy sayısı',
-                              'name': 'İsim (A–Z)',
-                            },
-                            sort,
-                            (s) => setState(() => sort = s),
-                          )
-                        : null,
+                    trailing: SortMenu(
+                      {
+                        if (showAverage) 'avg_rating': 'Ortalama',
+                        'wins': 'Galibiyet',
+                        'name': 'İsim (A–Z)',
+                      },
+                      selected,
+                      (s) => setState(() => sort = s),
+                    ),
                   ),
                   gap,
                   PlayerSearch(search, () => setState(() {})),
@@ -101,8 +101,7 @@ class _RosterPageState extends State<RosterPage> {
                             style: detailText(context),
                           ),
                         ),
-                        if (showScores)
-                          Text('Genel puan / 5', style: detailText(context)),
+                        _FormColumns(showAverage: showAverage),
                       ],
                     ),
                   const SizedBox(height: 8),
@@ -176,23 +175,7 @@ class _RosterPageState extends State<RosterPage> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        if (showScores)
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(rating(row['overall']), style: board(27)),
-                              Text(
-                                "${row['vote_count']} oy",
-                                style: detailText(context),
-                              ),
-                            ],
-                          )
-                        else
-                          Icon(
-                            LucideIcons.chevronRight,
-                            size: 18,
-                            color: c.muted,
-                          ),
+                        _FormColumns(player: row, showAverage: showAverage),
                       ],
                     ),
                   ),
@@ -202,6 +185,73 @@ class _RosterPageState extends State<RosterPage> {
           },
         );
       },
+    );
+  }
+}
+
+class _FormColumns extends StatelessWidget {
+  static final _averageFormat = NumberFormat('0.00', 'tr_TR');
+  const _FormColumns({required this.showAverage, this.player});
+  final bool showAverage;
+  final Json? player;
+
+  @override
+  Widget build(BuildContext context) {
+    final header = player == null;
+    final form = player?['recent_form'] as List? ?? const [];
+    final average = player?['avg_rating'] as num?;
+    final detail = detailText(context);
+    final scale = (MediaQuery.textScalerOf(context).scale(13) / 13).clamp(
+      1.0,
+      double.infinity,
+    );
+    final stacked = MediaQuery.sizeOf(context).width < 340 || scale > 1.2;
+    final results = header
+        ? Tooltip(
+            message:
+                'En yeni maç sağda. G galibiyet, B beraberlik, M mağlubiyet.',
+            child: Text('Son 3 maç', style: detail),
+          )
+        : form.isEmpty
+        ? Text('Maç yok', style: detail)
+        : ResultMarks(form, cellWidth: 22 * scale);
+    final score = header
+        ? Tooltip(
+            message: 'Son üç maçın açıklanan puanlarının ortalaması',
+            child: Text('Ort. / 5', style: detail),
+          )
+        : Text(
+            average == null ? '—' : _averageFormat.format(average),
+            maxLines: 1,
+            semanticsLabel: average == null
+                ? 'Puan yok'
+                : 'Ortalama ${rating(average)}',
+            style: board(
+              23,
+              color: average == null ? context.c.muted : context.c.ink,
+            ),
+          );
+    if (stacked || !showAverage) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [results, if (showAverage) score],
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 80 * scale,
+          child: Align(alignment: Alignment.centerRight, child: results),
+        ),
+        SizedBox(
+          width: 56 * scale,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: FittedBox(fit: BoxFit.scaleDown, child: score),
+          ),
+        ),
+      ],
     );
   }
 }

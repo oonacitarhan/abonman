@@ -90,6 +90,21 @@ void main() {
           bodies.add(jsonDecode(utf8.decode(req.bodyBytes)) as Json);
         }
         final Object data = switch (req.url.pathSegments.last) {
+          'rpc_get_roster_form' => [
+            {
+              ...player,
+              'recent_form': ['G', 'B', 'M'],
+              'avg_rating': 3.75,
+            },
+            {
+              'member_id': '19',
+              'display_name': 'Yeni Oyuncu',
+              'positions': ['KL'],
+              'is_guest': true,
+              'recent_form': [],
+              'avg_rating': null,
+            },
+          ],
           'rpc_get_player_star_cards' => [player],
           'rpc_get_leaderboard' => {
             'completed_matches_count': 1,
@@ -139,6 +154,18 @@ void main() {
 
       await tester.pumpWidget(page(const RosterPage()));
       await tester.pumpAndSettle();
+      expect(bodies.last, {'p_group_id': 'group'});
+      expect(find.text('Son 3 maç'), findsOneWidget);
+      for (final text in ['G', 'B', 'M', '3,75', 'Maç yok', '—']) {
+        expect(find.text(text), findsOneWidget);
+      }
+      for (final text in ['4,07', '22 oy', 'Genel puan']) {
+        expect(find.text(text), findsNothing);
+      }
+      expect(
+        tester.getCenter(find.text('G')).dx,
+        lessThan(tester.getCenter(find.text('M')).dx),
+      );
       await tester.enterText(find.byType(TextField), 'forvet');
       await tester.pumpAndSettle();
       await tester.tap(find.text('İlker Özdemir · Sen'));
@@ -178,6 +205,29 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Roster form fits a narrow screen with enlarged text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      page(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.4)),
+            child: const RosterPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('3,75'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'Profile validates usernames and keeps the first position primary',

@@ -113,6 +113,20 @@ Future<List<Json>> fetchCards(String groupId, {String? member}) async {
   return rows.cast<Json>();
 }
 
+Future<List<Json>> fetchRosterForm(String groupId) async {
+  final List rows = await db.rpc(
+    'rpc_get_roster_form',
+    params: {'p_group_id': groupId},
+  );
+  return [
+    for (final row in rows.cast<Json>())
+      {
+        ...row,
+        'wins': (row['recent_form'] as List).where((r) => r == 'G').length,
+      },
+  ];
+}
+
 typedef Standings = ({
   List<Json> seasons,
   String? period,
