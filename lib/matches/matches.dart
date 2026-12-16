@@ -97,7 +97,6 @@ class MatchList extends StatelessWidget {
         children: [
           PageHead(
             'Maçlar',
-            subtitle: club.name,
             trailing: club.isAdmin
                 ? IconButton.filledTonal(
                     tooltip: 'Yeni maç',

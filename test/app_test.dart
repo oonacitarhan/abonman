@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:abonman/auth.dart';
 import 'package:abonman/core.dart';
 import 'package:abonman/main.dart';
+import 'package:abonman/management/groups.dart';
 import 'package:abonman/matches/matches.dart';
 import 'package:abonman/settings.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
@@ -18,20 +19,38 @@ final club = Club(
   reload: () async {},
 );
 
-Widget preview(Widget page, Brightness brightness) => ClubScope(
-  club: club,
-  child: RepaintBoundary(
-    key: const ValueKey('screen'),
-    child: MaterialApp(
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('tr', 'TR'),
-      supportedLocales: const [Locale('tr', 'TR')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: abonmanTheme(brightness),
-      home: page,
-    ),
-  ),
-);
+Widget preview(Widget page, Brightness brightness, {bool owner = false}) =>
+    Preferences(
+      groups: [
+        club.group,
+        {'id': 'weekend', 'name': 'Pazar Sabahı'},
+      ],
+      select: (_) async {},
+      refresh: () async {},
+      afterDeparture: (_) async {},
+      theme: (_) {},
+      child: ClubScope(
+        club: owner
+            ? Club(
+                group: club.group,
+                member: {...club.member, 'role': 'owner'},
+                profile: club.profile,
+                reload: club.reload,
+              )
+            : club,
+        child: RepaintBoundary(
+          key: const ValueKey('screen'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            locale: const Locale('tr', 'TR'),
+            supportedLocales: const [Locale('tr', 'TR')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            theme: abonmanTheme(brightness),
+            home: page,
+          ),
+        ),
+      ),
+    );
 
 Future<void> shot(WidgetTester tester, String name) async {
   if (!capture) return;
@@ -153,20 +172,41 @@ void main() {
       await tester.pumpWidget(
         preview(
           Scaffold(
-            body: MatchList(
-              upcoming: [match(18)],
-              recent: [match(17), match(16), match(15)],
-              refresh: () async {},
+            body: Column(
+              children: [
+                const GroupPicker(),
+                Expanded(
+                  child: MatchList(
+                    upcoming: [match(18)],
+                    recent: [match(17), match(16), match(15)],
+                    refresh: () async {},
+                  ),
+                ),
+              ],
             ),
             bottomNavigationBar: TabStrip(index: 0, onSelect: (_) {}),
           ),
           brightness,
+          owner: brightness == Brightness.light,
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Maçlar'), findsWidgets);
       expect(tester.takeException(), isNull);
       await shot(tester, 'maclar-${brightness.name}');
+      await tester.tap(find.text('Çarşamba Ekibi'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pazar Sabahı'), findsOneWidget);
+      final owner = brightness == Brightness.light;
+      expect(find.text('Gruptan ayrıl'), owner ? findsNothing : findsOneWidget);
+      expect(find.text('Grubu sil'), owner ? findsOneWidget : findsNothing);
+      await shot(tester, 'groups-${brightness.name}');
+      await tester.tap(find.text(owner ? 'Grubu sil' : 'Gruptan ayrıl'));
+      await tester.pumpAndSettle();
+      await shot(tester, owner ? 'delete-light' : 'leave-dark');
+      await tester.tap(find.text('Vazgeç'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }

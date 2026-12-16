@@ -226,6 +226,7 @@ class _AddPlayerState extends State<_AddPlayer> {
           'id,guest_name,is_guest,profiles(display_name,username,avatar_url)',
         )
         .eq('group_id', widget.m.row['group_id'])
+        .or('is_guest.eq.true,user_id.not.is.null')
         .isFilter('merged_into_member_id', null);
     final inMatch = {
       for (final r in [...widget.m.main, ...widget.m.waiting]) r['member_id'],

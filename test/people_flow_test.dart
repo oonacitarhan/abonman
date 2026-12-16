@@ -63,6 +63,7 @@ void main() {
     groups: [club.group],
     select: (_) async {},
     refresh: club.reload,
+    afterDeparture: (_) async {},
     theme: (_) {},
     child: ClubScope(
       club: club,

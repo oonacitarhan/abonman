@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth.dart';
 import 'core.dart';
+import 'management/groups.dart';
 import 'matches/matches.dart';
 import 'people/people.dart';
 import 'settings.dart';
@@ -217,9 +218,18 @@ class _AbonmanState extends State<Abonman> {
               profile: member['profiles'],
               reload: reload,
             );
-      if (next != null) unawaited(widget.prefs.setString(key, next.id));
+      if (next == null) {
+        unawaited(widget.prefs.remove(key));
+      } else {
+        unawaited(widget.prefs.setString(key, next.id));
+      }
       setState(() {
-        if (current?.id != next?.id || selected != null) nav = GlobalKey();
+        // A switch from the title stays on the same tab. A detail route or
+        // dialog may still reference the old group and must be discarded.
+        if ((current?.id != next?.id || selected != null) &&
+            (nav.currentState?.canPop() ?? false)) {
+          nav = GlobalKey();
+        }
         current = next;
         ungroupedProfile = ownProfile;
         memberships = rows;
@@ -235,6 +245,18 @@ class _AbonmanState extends State<Abonman> {
         setState(() => failed = true);
       }
     }
+  }
+
+  Future<void> afterDeparture(String groupId) async {
+    if (!mounted || current?.id != groupId) return;
+    // Drop the old routes even if the follow-up membership request fails.
+    setState(() {
+      current = null;
+      memberships = [];
+      nav = GlobalKey();
+      loaded = false;
+    });
+    await reload();
   }
 
   @override
@@ -290,6 +312,7 @@ class _AbonmanState extends State<Abonman> {
       groups: memberships.map<Json>((m) => m['groups']).toList(),
       select: reload,
       refresh: reload,
+      afterDeparture: afterDeparture,
       theme: (value) {
         setState(() => dark = value);
         widget.prefs.setBool('dark', value);
@@ -357,14 +380,21 @@ class _HomeState extends State<Home> {
     final content = Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
-        child: KeyedSubtree(
-          key: ValueKey(club),
-          child: const [
-            MatchesPage(),
-            RosterPage(),
-            StatsPage(),
-            ProfilePage(),
-          ][tab],
+        child: Column(
+          children: [
+            const GroupPicker(),
+            Expanded(
+              child: KeyedSubtree(
+                key: ValueKey(club),
+                child: const [
+                  MatchesPage(),
+                  RosterPage(),
+                  StatsPage(),
+                  ProfilePage(),
+                ][tab],
+              ),
+            ),
+          ],
         ),
       ),
     );

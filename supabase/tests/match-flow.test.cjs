@@ -326,6 +326,92 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.equal(Number(result[0].avg_rating), 4);
   });
 
+  await t.test("leaving releases places and revokes access, rejoining restores history only", async () => {
+    await login(0);
+    const side = await scalar("select rpc_create_group('Akşam Ekibi')");
+    const gid = side.group_id;
+    const code = await scalar("select invite_code from groups where id=$1", gid);
+    const fixture = async title => scalar(`
+      insert into matches(group_id,created_by,title,kickoff_at,players_per_side,gk_quota_enabled)
+      values ($1,$2,$3,now()+interval '3 days',3,false) returning id
+    `, gid, side.member_id, title);
+    const id = await fixture("Gelecek maç");
+    const past = await fixture("Geçmiş maç");
+    const members = [side.member_id];
+    for (let i = 0; i < 8; i++) {
+      await login(i);
+      if (i) members.push((await scalar("select rpc_bootstrap_or_join_group($1)", code)).member_id);
+      await scalar("select rpc_join_match($1)", id);
+      if (i < 6) await scalar("select rpc_join_match($1)", past);
+    }
+    await login(0);
+    await db.query("update matches set status='completed',score_a=2,score_b=1 where id=$1", [past]);
+    await db.query("insert into seasons (group_id,name,start_date) values ($1,'İlk sezon',current_date)", [gid]);
+    const venue = await scalar("insert into venues (group_id,name) values ($1,'Akşam Sahası') returning id", gid);
+    await db.query("update matches set venue_id=$1 where group_id=$2", [venue, gid]);
+    await scalar("select rpc_set_member_role($1,'admin')", members[1]);
+    await assert.rejects(scalar("select rpc_leave_group($1)", gid), /devret/);
+    await login(8);
+    await assert.rejects(scalar("select rpc_leave_group($1)", gid), /üye/);
+    await assert.rejects(scalar("select rpc_delete_group($1,'Akşam Ekibi')", gid), /kurucu/);
+    await login(1);
+    await assert.rejects(scalar("select rpc_delete_group($1,'Akşam Ekibi')", gid), /kurucu/);
+    await scalar("select rpc_leave_group($1)", gid);
+    assert.equal(await scalar("select is_group_member($1)", gid), false);
+    assert.equal(await scalar("select is_group_member($1)", group), true);
+    assert.equal(await scalar("select count(*) from matches where group_id=$1", gid), 0);
+    await assert.rejects(scalar("select rpc_join_match($1)", id), /üye/);
+    await assert.rejects(scalar("select rpc_leave_group($1)", gid), /üye/);
+    await login(0);
+    assert.equal(await scalar("select count(*) from rpc_get_roster_form($1)", gid), 7);
+    assert.equal(await scalar("select count(*) from match_registrations where match_id=$1 and member_id=$2 and status='main'", past, members[1]), 1);
+    assert.equal(await scalar("select status from match_registrations where match_id=$1 and member_id=$2", id, members[6]), "main");
+    await assert.rejects(scalar("select rpc_join_match($1,'outfield',$2)", id, members[1]), /artık/);
+    await assert.rejects(scalar("select rpc_set_member_role($1,'owner')", members[1]), /artık/);
+    await db.query("update groups set signups_enabled=false where id=$1", [gid]);
+    await login(1);
+    await assert.rejects(scalar("select rpc_bootstrap_or_join_group($1)", code), /kapalı/);
+    await login(0);
+    await db.query("update groups set signups_enabled=true where id=$1", [gid]);
+    await login(1);
+    const back = await scalar("select rpc_bootstrap_or_join_group($1)", code);
+    assert.equal(back.role, "member");
+    assert.equal(back.member_id, members[1]);
+    assert.equal(await scalar("select is_group_admin($1)", gid), false);
+    await login(7);
+    await scalar("select rpc_leave_group($1)", gid);
+    await login(0);
+    assert.equal(await scalar("select count(*) from match_registrations where match_id=$1 and status='waitlist'", id), 0);
+    await db.query("update matches set status='locked' where id=$1", [id]);
+    await login(2);
+    await assert.rejects(scalar("select rpc_leave_group($1)", gid), /kilitlendi/);
+    assert.equal(await scalar("select is_group_member($1)", gid), true);
+    await login(0);
+    await db.query("update matches set status='open',kickoff_at=now()-interval '3 minutes' where id=$1", [id]);
+    await login(2);
+    await assert.rejects(scalar("select rpc_leave_group($1)", gid), /Başlamış/);
+    assert.equal(await scalar("select is_group_member($1)", gid), true);
+    await login(0);
+    await db.query("delete from groups where id=$1", [gid]);
+    assert.equal(await scalar("select is_group_owner($1)", gid), true);
+    await assert.rejects(scalar("select rpc_delete_group($1,'Yanlış ad')", gid), /eşleşmiyor/);
+    await scalar("select rpc_set_member_role($1,'owner')", members[2]);
+    await assert.rejects(scalar("select rpc_delete_group($1,'Akşam Ekibi')", gid), /kurucu/);
+    await login(2);
+    await scalar("select rpc_delete_group($1,'Akşam Ekibi')", gid);
+    assert.equal(await scalar("select is_group_member($1)", group), true);
+    await assert.rejects(scalar("select rpc_bootstrap_or_join_group($1)", code), /Geçersiz/);
+    await db.exec("reset role");
+    assert.equal(await scalar("select count(*) from groups where id=$1", gid), 0);
+    for (const table of ["venues", "seasons", "matches", "match_registrations", "match_activity_log", "group_members"]) {
+      assert.equal(await scalar(`select count(*) from ${table} where group_id=$1`, gid), 0, table);
+    }
+    assert.equal(await scalar("select count(*) from abonman_private.departed_members where group_id=$1", gid), 0);
+    assert.equal(await scalar("select count(*) from profiles"), users.length);
+    await db.exec("set role authenticated");
+    await login(0);
+  });
+
   await t.test("account closure protects the last owner of a group with players", async () => {
     await db.exec("reset role");
     await assert.rejects(db.query("delete from auth.users where id=$1", [users[0]]), /devret/);

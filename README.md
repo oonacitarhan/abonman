@@ -87,13 +87,20 @@ The test APK is in `build/app/outputs/flutter-apk/app-debug.apk`. For Play distr
 
 Select **Yeni hesap oluştur** and enter your name, username or email, and password. Enter a group invitation code or link, leave it blank to join later, or choose **Davetim yok, grup kuracağım** and name a new group. Its first member becomes the owner. Share invitations from **Profil → Yönetim paneli**. Match times use Turkish local time.
 
-After signup, choose at least one position and your preferred foot. Your first selection is your main position. A shirt number and photo are optional. Players without a group then see [**Gruplarım**](docs/screenshots/join-later.png) and can join or create one. **Hesabımı sil** is available during setup, on the empty group screen and in **Profil**. Existing players can change groups from **Profil → Gruplarım** and edit their details from **Profil → Düzenle** or **Profil → Profil fotoğrafı**.
+After signup, choose at least one position and your preferred foot. Your first selection is your main position. A shirt number and photo are optional. Players without a group then see [**Gruplarım**](docs/screenshots/join-later.png) and can join or create one. **Hesabımı sil** is available during setup, on the empty group screen and in **Profil**. Edit your details from **Profil → Düzenle** or **Profil → Profil fotoğrafı**.
+
+Tap the **group name** above any tab to [switch groups](docs/screenshots/groups-dark.png), join with an invitation, or create a group. The checkmark identifies the active group.
+
+- **Gruptan ayrıl** cancels upcoming registrations and promotes eligible substitutes. If a match blocks cancellation, the whole operation rolls back. A valid invitation restores the same player history without restoring admin access.
+- Owners can use [**Kuruculuğu devret**](docs/screenshots/groups-light.png) to choose a successor before leaving. **Grubu sil** requires the owner to [type the current name](docs/screenshots/delete-light.png) and permanently removes the group's data for everyone.
 
 Owners and admins create or edit seasons in **Profil → Yönetim paneli → Sezonlar**. Both dates are inclusive in Türkiye. The end date can be left open. Date changes also recalculate past matches. An active season opens by default in the standings and takes priority if ranges overlap. Without a matching active season, the most recently started matching season wins. Matches outside these dates appear in all-time statistics.
 
 ## Backend maintainers only
 
-Existing mobile clients need only the configured project. For a **new empty project** apply migrations 0001–0015 in order using the Supabase CLI, then deploy the functions from the repository root.
+For installations already on 0015, apply only [0016_group_departure.sql](supabase/migrations/0016_group_departure.sql) before releasing the new client. It adds the leave and delete RPCs, preserves match history for returning players and limits the roster to current players and guests. No new environment variables or Edge Function deployments are required.
+
+For a **new empty project** apply migrations 0001–0016 in order using the Supabase CLI, then deploy the functions from the repository root.
 
 ```sh
 supabase login
