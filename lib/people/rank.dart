@@ -70,7 +70,7 @@ List<Json> rankTable(
       return false;
     }
     if (kind == TableKind.voting) {
-      return row['avg_rating'] != null || row['mvps'] > 0;
+      return !row.goalkeeper && (row['avg_rating'] != null || row['mvps'] > 0);
     }
     if (kind == TableKind.scoring) {
       return row['goals'] > 0 ||

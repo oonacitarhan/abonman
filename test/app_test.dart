@@ -1,17 +1,13 @@
-import 'dart:io';
-import 'dart:ui' as ui;
-
 import 'package:abonman/auth.dart';
 import 'package:abonman/core.dart';
 import 'package:abonman/main.dart';
 import 'package:abonman/management/groups.dart';
 import 'package:abonman/matches/matches.dart';
 import 'package:abonman/settings.dart';
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 
-const capture = bool.fromEnvironment('CAPTURE');
+import 'screenshots.dart';
+
 final club = Club(
   group: {'id': 'group', 'name': 'Çarşamba Ekibi'},
   member: {'id': 'me', 'role': 'member'},
@@ -52,39 +48,8 @@ Widget preview(Widget page, Brightness brightness, {bool owner = false}) =>
       ),
     );
 
-Future<void> shot(WidgetTester tester, String name) async {
-  if (!capture) return;
-  final boundary = tester.renderObject<RenderRepaintBoundary>(
-    find.byKey(const ValueKey('screen')),
-  );
-  await tester.runAsync(() async {
-    final image = await boundary.toImage(pixelRatio: 2);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    Directory('build/screens').createSync(recursive: true);
-    File('build/screens/$name.png')
-        .writeAsBytesSync(bytes!.buffer.asUint8List());
-    image.dispose();
-  });
-}
-
 void main() {
-  setUpAll(() async {
-    if (!capture) return;
-    for (final entry in {
-      'Barlow': ['Regular', 'Medium', 'SemiBold', 'Bold'],
-      'BarlowCondensed': ['SemiBold', 'Bold', 'ExtraBold'],
-    }.entries) {
-      final font = FontLoader(entry.key);
-      for (final weight in entry.value) {
-        font.addFont(rootBundle.load('assets/fonts/${entry.key}-$weight.ttf'));
-      }
-      await font.load();
-    }
-    await (FontLoader('packages/lucide_icons_flutter/Lucide')..addFont(
-          rootBundle.load('packages/lucide_icons_flutter/assets/lucide.ttf'),
-        ))
-        .load();
-  });
+  setUpAll(loadTestFonts);
   test('Invitation codes can be pasted from legacy and native links', () {
     expect(inviteCode(' abonman://davet/1234abcd '), '1234ABCD');
     expect(

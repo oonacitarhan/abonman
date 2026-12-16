@@ -1,4 +1,5 @@
 import 'package:abonman/core.dart';
+import 'package:abonman/game/balance.dart' show skills;
 import 'package:intl/intl.dart' show NumberFormat;
 
 const positions = {
@@ -8,14 +9,7 @@ const positions = {
   'FOR': 'Forvet',
 };
 const roles = {'owner': 'Kurucu', 'admin': 'Yönetici', 'member': 'Oyuncu'};
-const attributes = {
-  'pace': 'Hız',
-  'shooting': 'Şut',
-  'passing': 'Pas',
-  'defending': 'Defans',
-  'physical': 'Fizik',
-  'goalkeeping': 'Kalecilik',
-};
+const attributes = skills;
 
 final _tr = NumberFormat('0.##', 'tr_TR');
 String rating(num? value) => value == null ? '—' : _tr.format(value);
@@ -26,6 +20,8 @@ extension Features on Club {
 }
 
 extension PlayerFields on Json {
+  bool get goalkeeper =>
+      (this['primary_position'] ?? positionsPlayed.firstOrNull) == 'KL';
   String get name => this['display_name'] ?? 'Oyuncu';
   List<String> get positionsPlayed =>
       (this['positions'] as List?)?.cast<String>() ??
@@ -103,10 +99,7 @@ int comparePlayers(Json a, Json b, List<String> fields, {bool assists = true}) {
 }
 
 Future<List<Json>> fetchCards(String groupId, {String? member}) async {
-  final cards = db.rpc(
-    'rpc_get_player_star_cards',
-    params: {'p_group_id': groupId},
-  );
+  final cards = db.rpc('rpc_get_field_cards', params: {'p_group_id': groupId});
   final List rows = await (member == null
       ? cards
       : cards.eq('member_id', member));

@@ -21,13 +21,19 @@ Groups start without a season. An owner or admin can set a name, start date and 
 ## Four destinations
 
 - **Maçlar** shows the upcoming match, signup time, venue, remaining places, live squad, substitutes and results. Players can join, decline or leave. PostgreSQL serializes changes and promotes eligible substitutes in queue order, including when goalkeeper slots are reserved. The detail screen contains the roster, tactical pitch and post-match scoring and voting.
-- **Kadro** shows each player's three most recent completed appearances in the group, with the newest result on the right. The average gives equal weight to each match with published votes in that window. Player cards show six five-star skills, recent results and season totals.
+- **Kadro** shows each player's three most recent completed appearances in the group, with the newest result on the right. The average gives equal weight to each match with published votes in that window. Field players have five skills rated from one to five stars. Goalkeepers keep their match records without skill ratings.
 - **İstatistik** shows season and lifetime standings, scoring, assists, MVPs, form, attendance and playing partnerships.
 - **Profil** contains personal details, profile photo, theme, privacy, sign-out and account deletion. Group administrators manage matches, invitations, guests, venues, seasons and defaults. Only owners assign roles and transfer ownership.
 
+## After a match
+
+Organizers enter goals and assists for the whole lineup and save once. The official score is confirmed separately. For the latest completed, scored match with voting still open, ask participating players to rate others on launch or resume. Dismissing a prompt keeps the ballot available from the match. Players can skip individuals, skip everyone or choose an MVP from the players they rated. An empty response counts toward closing the vote and never becomes a zero rating.
+
+A goalkeeper slot or a primary goalkeeper position excludes the player from receiving skill ratings. Goalkeepers can still vote. Outfield ratings use pace, shooting, passing, defending and physical ability.
+
 ## Team balance
 
-The draw and the pitch balance indicator use the same calculation. The team-average comparison gives 60% weight to the gap in overall skill and 40% to the gap in recent form from Kadro. Players without published ratings in their last three appearances use their overall skill for both measures. The draw also considers the strongest players, individual attributes, positions, squad sizes and goalkeeper allocation.
+The draw and the pitch balance indicator use the same calculation. The team-average comparison for field players gives 60% weight to the gap in overall skill and 40% to the gap in recent form from Kadro. Players without published ratings in their last three appearances use their overall skill for both measures. The draw also considers the strongest players, individual attributes, positions, squad sizes and goalkeeper allocation.
 
 ## Boundaries
 

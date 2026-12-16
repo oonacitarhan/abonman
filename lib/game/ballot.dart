@@ -1,5 +1,52 @@
 part of 'game.dart';
 
+bool _rateable(Json row, String voter) {
+  final member = row['group_members'];
+  final position =
+      member?['profiles']?['primary_position'] ?? member?['guest_position'];
+  return row['status'] == 'main' &&
+      row['member_id'] != voter &&
+      row['slot_type'] != 'gk' &&
+      position != 'KL';
+}
+
+Future<bool> openMatchBallot(
+  BuildContext context,
+  Json match,
+  String voter, {
+  List<Json>? lineup,
+}) async {
+  final players =
+      lineup ??
+      await db
+          .from('match_registrations')
+          .select(
+            'member_id,status,slot_type,team,group_members(guest_name,guest_position,profiles(display_name,avatar_url,primary_position))',
+          )
+          .eq('group_id', match['group_id'])
+          .eq('match_id', match['id'])
+          .eq('status', 'main')
+          .order('queue_order');
+  final targets = players.where((p) => _rateable(p, voter)).toList();
+  if (!context.mounted ||
+      targets.isEmpty ||
+      !players.any((p) => p['member_id'] == voter && p['status'] == 'main')) {
+    return false;
+  }
+  final saved = await db
+      .from('match_ratings')
+      .select('target_member_id,attributes,is_mvp_vote')
+      .eq('group_id', match['group_id'])
+      .eq('match_id', match['id'])
+      .eq('voter_member_id', voter);
+  if (!context.mounted) return false;
+  final changed = await push<bool>(context, _Ballot(match, targets, saved));
+  if (changed == true && context.mounted) {
+    toast(context, 'Tercihin kaydedildi.');
+  }
+  return changed == true;
+}
+
 class _Ballot extends StatefulWidget {
   const _Ballot(this.match, this.players, this.saved);
   final Json match;
@@ -36,7 +83,29 @@ class _BallotState extends State<_Ballot> {
     _index = first < 0 ? players.length : first;
   }
 
-  Future<void> _submit() async {
+  void _skip() {
+    final id = players[_index]['member_id'];
+    setState(() {
+      if (_mvp == id) _mvp = null;
+      _scores[id]!.clear();
+      _changed = true;
+      _index++;
+    });
+  }
+
+  Future<void> _submit({bool skipAll = false}) async {
+    final selected = skipAll ? <Json>[] : players.where(_done).toList();
+    if (selected.isEmpty &&
+        (widget.saved.isNotEmpty || players.any(_done)) &&
+        !await confirm(
+          context,
+          'Puan vermeden bitirilsin mi?',
+          'Bu maç için verdiğin tüm puanlar silinecek.',
+          label: 'Puan vermeden bitir',
+        )) {
+      return;
+    }
+    if (!mounted || _submitting) return;
     setState(() => _submitting = true);
     try {
       await db.rpc(
@@ -44,7 +113,7 @@ class _BallotState extends State<_Ballot> {
         params: {
           'p_match_id': widget.match['id'],
           'p_ratings': [
-            for (final row in players)
+            for (final row in selected)
               {
                 'target_member_id': row['member_id'],
                 'attributes': _scores[row['member_id']],
@@ -82,7 +151,12 @@ class _BallotState extends State<_Ballot> {
       onPopInvokedWithResult: _exit,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(review ? 'Maçın oyuncusu' : 'Oyuncuları puanla'),
+          leading: IconButton(
+            tooltip: 'Geri',
+            icon: const Icon(LucideIcons.arrowLeft),
+            onPressed: () => Navigator.maybePop(context),
+          ),
+          title: Text(review ? 'Oylarını gözden geçir' : 'Oyuncuları puanla'),
         ),
         body: SafeArea(
           top: false,
@@ -105,8 +179,9 @@ class _BallotState extends State<_Ballot> {
                         ),
                         if (!review)
                           TextButton(
-                            onPressed: () =>
-                                setState(() => _index = players.length),
+                            onPressed: _submitting
+                                ? null
+                                : () => setState(() => _index = players.length),
                             child: const Text('Tümünü gör'),
                           ),
                       ],
@@ -130,11 +205,9 @@ class _BallotState extends State<_Ballot> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: review
                     ? ActionButton(
-                        'Oylarımı gönder',
+                        count == 0 ? 'Puan vermeden bitir' : 'Oylarımı gönder',
                         icon: LucideIcons.check,
-                        onPressed: count == players.length && _mvp != null
-                            ? _submit
-                            : null,
+                        onPressed: _submitting ? null : _submit,
                       )
                     : Row(
                         children: [
@@ -144,12 +217,16 @@ class _BallotState extends State<_Ballot> {
                               icon: const Icon(LucideIcons.chevronLeft),
                               onPressed: () => setState(() => _index--),
                             ),
+                          TextButton(
+                            onPressed: _submitting ? null : _skip,
+                            child: const Text('Atla'),
+                          ),
                           Expanded(
                             child: ActionButton(
                               _index == players.length - 1
-                                  ? 'Maçın oyuncusunu seç'
+                                  ? 'Gözden geçir'
                                   : 'Sonraki oyuncu',
-                              onPressed: !_done(players[_index])
+                              onPressed: _submitting || !_done(players[_index])
                                   ? null
                                   : () async => setState(() => _index++),
                             ),
@@ -203,7 +280,7 @@ class _BallotState extends State<_Ballot> {
         ),
         _section,
         Text(
-          'Bu maçtaki performansını her başlık için 1 ile 5 yıldız arasında değerlendir.',
+          'Bu maçtaki performansına 1 ile 5 yıldız ver.',
           style: TextStyle(color: context.c.secondary),
         ),
         _gap,
@@ -264,6 +341,19 @@ class _BallotState extends State<_Ballot> {
           const Divider(height: 10),
         ],
         _gap,
+        if (!players.any(_done))
+          TextButton(
+            onPressed: _submitting
+                ? null
+                : () async {
+                    try {
+                      await _submit(skipAll: true);
+                    } catch (e) {
+                      if (mounted) toast(context, errorText(e));
+                    }
+                  },
+            child: const Text('Puan vermeden bitir'),
+          ),
         Text(
           'Oyların gizli kalır. Yalnızca ortalamalar ve toplam oy sayısı açıklanır.',
           style: TextStyle(color: context.c.secondary),
@@ -276,7 +366,7 @@ class _BallotState extends State<_Ballot> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
-        'Maçın oyuncusunu seç. Puanları değiştirmek için kaleme dokun.',
+        'İstersen puanladığın bir oyuncuyu maçın oyuncusu seç. Puanları değiştirmek için kaleme dokun.',
         style: TextStyle(color: context.c.secondary),
       ),
       _gap,
@@ -287,10 +377,10 @@ class _BallotState extends State<_Ballot> {
             for (final (i, p) in players.indexed)
               ListTile(
                 selected: _mvp == p['member_id'],
-                onTap: _submitting
+                onTap: _submitting || !_done(p)
                     ? null
                     : () => setState(() {
-                        _mvp = p['member_id'];
+                        _mvp = _mvp == p['member_id'] ? null : p['member_id'];
                         _changed = true;
                       }),
                 leading: Icon(
@@ -301,12 +391,9 @@ class _BallotState extends State<_Ballot> {
                 title: Text(_name(p)),
                 subtitle: _done(p)
                     ? Text(
-                        '${_number(_scores[p['member_id']]!.values.reduce((a, b) => a + b) / 6)} / 5',
+                        '${_number(_scores[p['member_id']]!.values.reduce((a, b) => a + b) / skills.length)} / 5',
                       )
-                    : Text(
-                        'Eksik puan',
-                        style: TextStyle(color: context.c.warning),
-                      ),
+                    : const Text('Puan verilmedi'),
                 trailing: IconButton(
                   tooltip: '${_name(p)} puanlarını düzenle',
                   icon: const Icon(LucideIcons.pencil, size: 18),

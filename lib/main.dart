@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth.dart';
 import 'core.dart';
+import 'game/game.dart' show openMatchBallot;
 import 'management/groups.dart';
 import 'matches/matches.dart';
 import 'people/people.dart';
@@ -84,6 +85,8 @@ class _AbonmanState extends State<Abonman> {
   Json? ungroupedProfile;
   String invitation = '';
   String? match;
+  bool checkRatings = true;
+  bool prompting = false;
 
   @override
   void initState() {
@@ -92,7 +95,10 @@ class _AbonmanState extends State<Abonman> {
     // Memberships can change elsewhere, e.g. an admin adds this account.
     lifecycle = AppLifecycleListener(
       onResume: () {
-        if (loaded) reload();
+        if (loaded) {
+          checkRatings = true;
+          reload();
+        }
       },
     );
     auth = db.auth.onAuthStateChange.listen(
@@ -117,6 +123,7 @@ class _AbonmanState extends State<Abonman> {
     setState(() {
       generation++;
       uid = id;
+      checkRatings = true;
       nav = GlobalKey();
       current = null;
       ungroupedProfile = null;
@@ -235,7 +242,15 @@ class _AbonmanState extends State<Abonman> {
         memberships = rows;
         loaded = true;
       });
-      openLink();
+      if (invitation.isNotEmpty || match != null) {
+        checkRatings = false;
+        openLink();
+      } else if (checkRatings && next != null && !next.needsPlayerSetup) {
+        checkRatings = false;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _promptForRatings(epoch),
+        );
+      }
     } catch (e) {
       if (!mounted || epoch != generation) return;
       final ctx = nav.currentState?.overlay?.context;
@@ -244,6 +259,81 @@ class _AbonmanState extends State<Abonman> {
       } else {
         setState(() => failed = true);
       }
+    }
+  }
+
+  // Check once on launch/resume, never as a side effect of editing a score.
+  // A notification must not take over a deep link or an open editor.
+  Future<void> _promptForRatings(int epoch) async {
+    bool available() =>
+        mounted &&
+        generation == epoch &&
+        uid != null &&
+        current != null &&
+        invitation.isEmpty &&
+        match == null &&
+        nav.currentState?.canPop() == false;
+    if (prompting || !available()) return;
+    prompting = true;
+    try {
+      final game = await db.rpc<Json?>(
+        'rpc_pending_match_rating',
+        params: {
+          'p_group_ids': [for (final m in memberships) m['group_id']],
+        },
+      );
+      if (game == null || !available()) return;
+      final key = 'ratingPrompt.$uid.${game['group_id']}';
+      if (widget.prefs.getString(key) == game['id']) return;
+      final ctx = nav.currentState?.overlay?.context;
+      if (ctx == null || !ctx.mounted) return;
+      final rate = await showDialog<bool>(
+        context: ctx,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Son maçını puanla'),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text("${game['group_name']} · ${game['title']}"),
+              const SizedBox(height: 8),
+              Text(
+                "${game['team_a_name']}  ${game['score_a']} – ${game['score_b']}  ${game['team_b_name']}",
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'İstediğin oyuncuları puanlayabilir veya oylamayı maç sayfasından daha sonra tamamlayabilirsin.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Şimdi değil'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Puanla'),
+            ),
+          ],
+        ),
+      );
+      if (!ctx.mounted) return;
+      unawaited(widget.prefs.setString(key, game['id']));
+      if (rate != true) return;
+      try {
+        await openMatchBallot(ctx, game, game['member_id']);
+      } catch (e) {
+        if (ctx.mounted) toast(ctx, errorText(e));
+      }
+    } catch (_) {
+      // A failed background check must never prevent the home screen loading.
+    } finally {
+      prompting = false;
     }
   }
 
