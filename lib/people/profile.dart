@@ -107,31 +107,25 @@ class ProfilePage extends StatelessWidget {
               ],
             ),
           ),
-          sectionGap,
-          SectionTitle(
-            'Grup',
-            trailing: Text(
-              roles[club.member['role']] ?? 'Oyuncu',
-              style: detailText(context),
+          if (club.isAdmin) ...[
+            sectionGap,
+            SectionTitle(
+              'Grup',
+              trailing: Text(
+                roles[club.member['role']] ?? 'Oyuncu',
+                style: detailText(context),
+              ),
             ),
-          ),
-          gap,
-          Panel(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                GroupPicker(),
-                if (club.isAdmin) ...[
-                  const Divider(),
-                  _Link(
-                    'Yönetim paneli',
-                    LucideIcons.shield,
-                    () => push<void>(context, AdminPage()),
-                  ),
-                ],
-              ],
+            gap,
+            Panel(
+              padding: EdgeInsets.zero,
+              child: _Link(
+                'Yönetim paneli',
+                LucideIcons.shield,
+                () => push<void>(context, AdminPage()),
+              ),
             ),
-          ),
+          ],
           sectionGap,
           SectionTitle('Uygulama'),
           gap,

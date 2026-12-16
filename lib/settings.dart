@@ -7,11 +7,13 @@ class Preferences extends InheritedWidget {
     required this.groups,
     required this.select,
     required this.refresh,
+    required this.afterDeparture,
     required this.theme,
   });
   final List<Json> groups;
   final Future<void> Function(String groupId) select;
   final Future<void> Function() refresh;
+  final Future<void> Function(String groupId) afterDeparture;
   final ValueChanged<bool> theme;
   static Preferences of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<Preferences>()!;
@@ -30,61 +32,16 @@ class AppearanceSwitch extends StatelessWidget {
   );
 }
 
-class GroupPicker extends StatelessWidget {
-  const GroupPicker({super.key});
-  @override
-  Widget build(BuildContext context) => ListTile(
-    leading: const Icon(LucideIcons.users, size: 20),
-    title: const Text('Gruplarım'),
-    subtitle: Text(context.club.name),
-    trailing: const Icon(LucideIcons.chevronRight, size: 18),
-    onTap: () {
-      Preferences.of(context).refresh();
-      sheet(context, const Groups());
-    },
-  );
-}
-
-class Groups extends StatelessWidget {
-  const Groups({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final prefs = Preferences.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionTitle('Gruplarım'),
-        const SizedBox(height: 8),
-        for (final group in prefs.groups)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(group['name']),
-            trailing: group['id'] == context.club.id
-                ? Icon(LucideIcons.check, color: context.c.accent)
-                : null,
-            onTap: () {
-              Navigator.pop(context);
-              prefs.select(group['id']);
-            },
-          ),
-        const Divider(),
-        const SizedBox(height: 20),
-        const JoinForm(),
-      ],
-    );
-  }
-}
-
 class JoinForm extends StatefulWidget {
-  const JoinForm({super.key, this.invite = ''});
+  const JoinForm({super.key, this.invite = '', this.create = false});
   final String invite;
+  final bool create;
   @override
   State<JoinForm> createState() => _JoinFormState();
 }
 
 class _JoinFormState extends State<JoinForm> {
-  bool create = false;
+  late bool create = widget.create;
   late final code = TextEditingController(text: widget.invite);
   final name = TextEditingController();
   String? error;

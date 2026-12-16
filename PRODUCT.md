@@ -4,9 +4,15 @@ Abonman is a Turkish-language Flutter app for private amateur football groups on
 
 ## First use
 
-Register with a display name, password, and a username, email address or both. Enter an invitation code, paste a link, create a new group, or skip this step and join later with a code. Existing players can switch groups or start another from Profil → Gruplarım. Keep group permissions and results separate. Turkish wall-clock time determines match and registration times.
+Register with a display name, password, and a username, email address or both. Enter an invitation code, paste a link, create a new group, or skip this step and join later with a code. Keep group permissions and results separate. Turkish wall-clock time determines match and registration times.
 
 After registration each player selects their positions and preferred foot. The first position is primary. A shirt number from 1 to 99 and a profile photo are optional. Setup belongs to the account and resumes on the next sign-in if unfinished.
+
+## Groups
+
+Tap the group name above any main tab to switch, join or create a group. Switching keeps the current tab and reloads its data for the selected group. Players with no memberships can join or create a group from **Gruplarım**.
+
+Members and admins can leave the selected group after confirming. Existing cancellation rules protect locked or started matches. Returning with a valid invitation restores past results as a regular member. Owners must transfer ownership before leaving. Only the current owner can permanently delete a group by typing its name. Player accounts and other groups stay intact.
 
 ## Seasons
 
@@ -17,7 +23,7 @@ Groups start without a season. An owner or admin can set a name, start date and 
 - **Maçlar** shows the upcoming match, signup time, venue, remaining places, live squad, substitutes and results. Players can join, decline or leave. PostgreSQL serializes changes and promotes eligible substitutes in queue order, including when goalkeeper slots are reserved. The detail screen contains the roster, tactical pitch and post-match scoring and voting.
 - **Kadro** shows each player's three most recent completed appearances in the group, with the newest result on the right. The average gives equal weight to each match with published votes in that window. Player cards show six five-star skills, recent results and season totals.
 - **İstatistik** shows season and lifetime standings, scoring, assists, MVPs, form, attendance and playing partnerships.
-- **Profil** contains personal details, profile photo, theme, groups, privacy, sign-out and account deletion. Group administrators manage matches, invitations, guests, venues, seasons and defaults. Only owners assign roles and transfer ownership.
+- **Profil** contains personal details, profile photo, theme, privacy, sign-out and account deletion. Group administrators manage matches, invitations, guests, venues, seasons and defaults. Only owners assign roles and transfer ownership.
 
 ## Team balance
 

@@ -30,6 +30,9 @@ Future<void> _saveGroup(Club club, Json fields) async {
   }
 }
 
+Future<void> openGroupMembers(BuildContext context) =>
+    push<void>(context, const _AdminSection(_Area.members));
+
 class AdminPage extends StatefulWidget {
   const AdminPage({super.key});
   @override
