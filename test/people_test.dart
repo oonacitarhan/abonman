@@ -45,6 +45,31 @@ void main() {
     expect(rating(null), '—');
   });
 
+  testWidgets(
+    'keeper profiles show identity but no skills, summary or editing action',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlayerCard(
+              {
+                ..._player('Eren'),
+                'positions': ['KL', 'DEF'],
+                'overall': null,
+              },
+              showScores: true,
+              edit: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Eren'), findsOneWidget);
+      expect(find.text('Şut'), findsNothing);
+      expect(find.textContaining('maç oyu'), findsNothing);
+      expect(find.text('Başlangıç puanlarını düzenle'), findsNothing);
+    },
+  );
+
   test('Turkish alphabetical order breaks rating and vote ties', () {
     final rows =
         [
@@ -170,9 +195,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.text('Kalecilik'), findsNWidgets(2));
+        expect(find.text('Kalecilik'), findsNothing);
         expect(find.text('12 maç oyu'), findsOneWidget);
-        expect(find.text('4,25'), findsNWidgets(6));
+        expect(find.text('4,25'), findsNWidgets(5));
       },
     );
   }

@@ -10,6 +10,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
+import 'screenshots.dart';
+
 List<Footballer> players(int count) => List.generate(count, (i) {
   final stars = (i % 5 + 1).toDouble();
   return Footballer(
@@ -18,7 +20,7 @@ List<Footballer> players(int count) => List.generate(count, (i) {
     'Oyuncu $i',
     i < 2 ? 'KL' : ['DEF', 'ORT', 'FOR'][i % 3],
     stars,
-    List.filled(6, stars),
+    List.filled(skills.length, stars),
   );
 });
 void main() {
@@ -50,6 +52,19 @@ void main() {
       }
     },
   );
+  test('goalkeepers affect allocation but never field averages or form', () {
+    final squad = players(6);
+    final a = squad.sublist(2, 4), b = squad.sublist(4, 6);
+    expect(evaluate([squad[0], ...a], [squad[1], ...b]), evaluate(a, b));
+    final keeper = Footballer.fromCard(
+      {'id': 'k', 'member_id': 'g', 'slot_type': 'gk'},
+      {'primary_position': 'ORT', 'avg_rating': 5, 'overall': 4, 'pace': 4},
+      'Cem',
+    );
+    expect(keeper.recentAverage, isNull);
+    expect(keeper.stars, isEmpty);
+  });
+
   test('the first draw is deterministic and matches the best 3v3 split', () {
     final squad = players(6);
     final result = draws(squad).first;
@@ -74,7 +89,7 @@ void main() {
           'Oyuncu $i',
           'ORT',
           3,
-          List.filled(6, 3.0),
+          List.filled(skills.length, 3.0),
           recentAverage: i < 2 ? 5 : 2,
         ),
       );
@@ -96,7 +111,7 @@ void main() {
       id,
       'DEF',
       overall,
-      List.filled(6, 3.0),
+      List.filled(skills.length, 3.0),
       recentAverage: form,
     );
     final unknown = make('a', 4);
@@ -113,7 +128,7 @@ void main() {
         'Ali',
       );
       expect(keeper.keeper, isTrue);
-      expect(keeper.stars, List.filled(6, 0.0));
+      expect(keeper.stars, isEmpty);
       expect(formation([keeper], 'B')['r']!.y, 92);
     },
   );
@@ -147,6 +162,7 @@ void main() {
   List<Json> formRows = [];
   http.Request? formRequest;
   setUpAll(() async {
+    await loadTestFonts();
     SharedPreferences.setMockInitialValues({});
     await initializeDateFormatting('tr_TR');
     await Supabase.initialize(
@@ -156,7 +172,7 @@ void main() {
       httpClient: MockClient((request) async {
         Object response = [];
         switch (request.url.pathSegments.last) {
-          case 'rpc_get_player_star_cards':
+          case 'rpc_get_field_cards':
             response = [
               for (final row in roster)
                 {'member_id': row['member_id'], 'overall': 3},
@@ -171,6 +187,7 @@ void main() {
               'is_revealed': false,
               'players': [],
             };
+          case 'rpc_save_match_totals':
           case 'rpc_submit_match_ratings':
           case 'rpc_save_match_teams':
             sent = jsonDecode(request.body);
@@ -203,9 +220,13 @@ void main() {
           profile: {},
           reload: () async {},
         ),
-        child: MaterialApp(
-          theme: abonmanTheme(Brightness.dark),
-          home: Scaffold(body: tab),
+        child: RepaintBoundary(
+          key: const ValueKey('screen'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: abonmanTheme(Brightness.dark),
+            home: Scaffold(body: tab),
+          ),
         ),
       ),
     );
@@ -242,7 +263,7 @@ void main() {
       formRequest = null;
       formRows = [
         {'member_id': 'm2', 'avg_rating': 4.75},
-        {'member_id': 'm0', 'avg_rating': 4.75},
+        {'member_id': 'm4', 'avg_rating': 4.75},
       ];
       addTearDown(() => formRows = []);
       await render(
@@ -256,7 +277,7 @@ void main() {
       );
       expect(formRequest!.url.queryParameters['member_id'], contains('m13'));
       expect(find.textContaining('Form 4,75'), findsNWidgets(2));
-      expect(find.text('Denge %85'), findsOneWidget);
+      expect(find.text('Denge %82'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('r2')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('r3')));
@@ -265,6 +286,122 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('save multiple players and undo a tap in one request', (
+    tester,
+  ) async {
+    sent = null;
+    await render(
+      tester,
+      PostGameTab(match: match, roster: roster, refresh: () {}),
+    );
+    final button = find.text('Golleri ve asistleri düzenle');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    Future<void> press(String tip) async {
+      final target = find.byTooltip(tip);
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await press('Oyuncu 0 · Gol artır');
+    await press('Oyuncu 0 · Gol artır');
+    await press('Oyuncu 2 · Asist artır');
+    await press('Oyuncu 2 · Asist artır');
+    await press('Oyuncu 2 · Asist azalt');
+    expect(sent, isNull);
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, 1200));
+    await tester.pumpAndSettle();
+    await shot(tester, 'match-totals');
+    await tester.tap(find.text('Kaydet'));
+    await tester.pumpAndSettle();
+    expect(sent!['p_group_id'], 'group');
+    expect(sent!['p_match_id'], 'match');
+    expect(sent!['p_changes'], [
+      {
+        'member_id': 'm0',
+        'team': 'A',
+        'old_goals': 0,
+        'old_assists': 0,
+        'goals': 2,
+        'assists': 0,
+      },
+      {
+        'member_id': 'm2',
+        'team': 'A',
+        'old_goals': 0,
+        'old_assists': 0,
+        'goals': 0,
+        'assists': 1,
+      },
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final skipAll in [false, true]) {
+    testWidgets('optional ballot without MVP, skip all = $skipAll', (
+      tester,
+    ) async {
+      sent = null;
+      await render(
+        tester,
+        PostGameTab(
+          match: {
+            ...match,
+            'status': 'completed',
+            'score_a': 2,
+            'score_b': 1,
+            'voting_closes_at': '2099-01-01T12:00:00Z',
+          },
+          roster: [
+            ...roster.take(4),
+            {
+              ...roster[4],
+              'group_members': {'guest_name': 'Mert', 'guest_position': 'KL'},
+            },
+          ],
+          refresh: () {},
+        ),
+      );
+      await tester.tap(find.text('Oyuncuları puanla'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kalecilik'), findsNothing);
+      expect(find.text('0 / 2 oyuncu puanlandı'), findsOneWidget);
+      if (skipAll) {
+        await tester.ensureVisible(find.text('Puan vermeden bitir'));
+        await tester.tap(find.text('Puan vermeden bitir'));
+      } else {
+        await tester.tap(find.text('Atla'));
+        await tester.pumpAndSettle();
+        expect(find.text('Oyuncu 3'), findsOneWidget);
+        for (final skill in skills.values) {
+          final star = find.bySemanticsLabel('$skill 3 yıldız');
+          await tester.ensureVisible(star);
+          await tester.tap(star);
+          await tester.pump();
+        }
+        await tester.tap(find.text('Gözden geçir'));
+        await tester.pumpAndSettle();
+        expect(find.text('Puan verilmedi'), findsOneWidget);
+        await tester.tap(find.text('Oylarımı gönder'));
+      }
+      await tester.pumpAndSettle();
+      final submitted = (sent!['p_ratings'] as List).cast<Json>();
+      if (skipAll) {
+        expect(submitted, isEmpty);
+      } else {
+        expect(submitted.single['target_member_id'], 'm3');
+        expect(submitted.single['is_mvp_vote'], false);
+        expect(submitted.single['attributes'], hasLength(5));
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('finishing a game confirms the score and opens voting', (
     tester,
@@ -293,7 +430,7 @@ void main() {
   });
 
   testWidgets(
-    'anonymous ballot requires six ratings and one MVP, excluding self and no-shows',
+    'keeper can rate field players, excluding self, other keepers and no-shows',
     (tester) async {
       sent = null;
       await render(
@@ -307,7 +444,7 @@ void main() {
             'voting_closes_at': '2099-01-01T12:00:00Z',
           },
           roster: [
-            ...roster.take(2),
+            ...roster.take(3),
             {...roster.last, 'status': 'no_show'},
           ],
           refresh: () {},
@@ -315,21 +452,23 @@ void main() {
       );
       await tester.tap(find.text('Oyuncuları puanla'));
       await tester.pumpAndSettle();
-      expect(find.text('Oyuncu 1'), findsOneWidget);
+      expect(find.text('Oyuncu 2'), findsOneWidget);
       for (final skill in skills.values) {
         final star = find.bySemanticsLabel('$skill 4 yıldız');
         await tester.ensureVisible(star);
         await tester.tap(star);
         await tester.pump();
       }
-      await tester.tap(find.text('Maçın oyuncusunu seç'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Oyuncu 1'));
+      await shot(tester, 'field-rating');
+      await tester.tap(find.text('Gözden geçir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Oyuncu 2'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Oylarımı gönder'));
       await tester.pumpAndSettle();
       final ratings = (sent!['p_ratings'] as List).cast<Json>();
-      expect(ratings.single['target_member_id'], 'm1');
+      expect(ratings.single['target_member_id'], 'm2');
       expect(ratings.single['is_mvp_vote'], isTrue);
       expect(ratings.single['attributes'], {
         for (final key in skills.keys) key: 4,

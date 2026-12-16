@@ -199,7 +199,9 @@ class _FormColumns extends StatelessWidget {
   Widget build(BuildContext context) {
     final header = player == null;
     final form = player?['recent_form'] as List? ?? const [];
-    final average = player?['avg_rating'] as num?;
+    final average = player?.goalkeeper == true
+        ? null
+        : player?['avg_rating'] as num?;
     final detail = detailText(context);
     final scale = (MediaQuery.textScalerOf(context).scale(13) / 13).clamp(
       1.0,

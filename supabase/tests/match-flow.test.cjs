@@ -112,10 +112,10 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.equal(await scalar("select count(*) from match_registrations where promoted_at is not null"), 2);
   });
 
-  await t.test("publish teams, enforce complete ballots, reveal and generate standings", async () => {
+  await t.test("publish teams, record totals and count optional ballots from field players and keepers", async () => {
     await login(0);
     const participants = await rows(`
-      select r.id, r.member_id, m.user_id from match_registrations r
+      select r.id, r.member_id, m.user_id, r.slot_type from match_registrations r
       join group_members m on m.id=r.member_id
       where r.status='main' order by queue_order
     `);
@@ -132,19 +132,67 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
       voting_closes_at=now()+interval '1 day' where id=$1
     `, [match]);
 
+    const pending = () => scalar("select rpc_pending_match_rating(array[$1]::uuid[])", group);
+    const totals = changes => scalar("select rpc_save_match_totals($1,$2,$3)", group, match, JSON.stringify(changes));
+    const changes = [
+      { member_id: participants[2].member_id, team: "A", old_goals: 0, old_assists: 0, goals: 2, assists: 0 },
+      { member_id: participants[4].member_id, team: "A", old_goals: 0, old_assists: 0, goals: 0, assists: 2 },
+    ];
+    await totals(changes);
+    const eventCounts = () => rows("select count(scorer_member_id) as goals,count(assist_member_id) as assists from match_goals where match_id=$1",match);
+    assert.deepEqual(await eventCounts(), [{goals:2, assists:2}]);
+    await assert.rejects(totals([{...changes[0],old_goals:2,goals:1},changes[1]]), /değişti/);
+    await assert.rejects(totals([{...changes[0],team:"B"}]), /kadro/);
+    assert.deepEqual(await eventCounts(), [{goals:2, assists:2}]);
+    await totals([{...changes[1], old_assists:2, assists:1}]);
+    assert.deepEqual(await eventCounts(), [{goals:2, assists:1}]);
+    await login(1);
+    assert.equal(await pending(), null);
+    await assert.rejects(totals(changes), /yöneticiler/);
     for (const [i, voter] of participants.entries()) {
       await login(users.indexOf(voter.user_id));
-      const ratings = participants.filter(r => r.id !== voter.id).map((r, j) => ({
+      const ratings = participants.filter(r => r.id !== voter.id && r.slot_type !== 'gk').map((r, j) => ({
         target_member_id: r.member_id, is_mvp_vote: j === 0,
-        attributes: { pace: 4, shooting: 5, passing: 3, defending: 5, physical: 4, goalkeeping: 3 },
+        attributes: { pace: 4, shooting: 5, passing: 3, defending: 5, physical: 4 },
       }));
       const vote = ballot => scalar("select rpc_submit_match_ratings($1,$2)", match, JSON.stringify(ballot));
-      await assert.rejects(vote(ratings.slice(0, 1)), /tüm takım/);
-      const result = await vote(ratings);
+      assert.equal((await pending()).id, match);
+      const one = {...ratings[0], is_mvp_vote:false};
+      const keeper = participants.find(p=>p.slot_type==="gk" && p.id!==voter.id);
+      await assert.rejects(vote([{...one,target_member_id:keeper.member_id}]), /saha oyuncularını/);
+      await assert.rejects(vote([{...one,target_member_id:voter.member_id}]), /Kendinize/);
+      await assert.rejects(vote([one,one]), /bir kez/);
+      await assert.rejects(vote([ratings[0],{...ratings[1],is_mvp_vote:true}]), /en fazla/);
+      await assert.rejects(vote([{...one, attributes:{pace:3}}]), /Beş/);
+      if (i === 0) {
+        await vote([one]);
+        await vote([]);
+        assert.equal(await scalar("select count(*) from match_ratings where match_id=$1",match),0);
+        assert.equal(await pending(),null);
+      }
+      const result = await vote(i===1 ? [] : i===0 ? [one] : ratings);
+      assert.equal(result.saved_count, i===1 ? 0 : i===0 ? 1 : ratings.length);
+      assert.equal(result.voters_count, i+1);
+      assert.equal(await pending(),null);
+      const summary = await scalar("select rpc_get_match_voting_summary($1)", match);
+      assert.equal(summary.has_caller_voted, true);
+      if(i<participants.length-1) assert.equal(summary.players.length,0);
+      else {
+        assert.equal(summary.players.length,4);
+        for(const p of summary.players) assert.equal(p.avg_rating,8.4);
+      }
       assert.equal(result.auto_revealed, i === participants.length - 1);
     }
     const board = await scalar("select rpc_get_leaderboard($1)", group);
     assert.equal(board.completed_matches_count, 1);
+    assert.equal(board.players.find(p=>p.member_id===changes[0].member_id).goals,2);
+    assert.equal(board.players.find(p=>p.member_id===changes[1].member_id).assists,1);
+    const form = await rows("select * from rpc_get_roster_form($1)",group);
+    for (const player of participants) {
+      const f = form.find(p=>p.member_id===player.member_id);
+      if(player.slot_type==="gk") assert.equal(f.avg_rating,null);
+      else assert.equal(Number(f.avg_rating),4.2);
+    }
     assert.equal(await scalar("select count(*) from rpc_get_player_star_cards($1)", group), 8);
     assert.ok(await scalar("select mvp_member_id from matches where id=$1", match));
   });
@@ -164,6 +212,7 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.deepEqual(await rows("select recent_form, avg_rating from rpc_get_roster_form($1)", second.group_id),
       [{ recent_form: [], avg_rating: null }]);
     await assert.rejects(scalar("select rpc_join_match($1)", match), /üye/);
+    await assert.rejects(scalar("select rpc_save_match_totals($1,$2,'[]'::jsonb)", second.group_id, match),/istatistikleri/);
     const other = await scalar("select rpc_bootstrap_or_join_group($1)", invite);
     assert.equal(other.group_id, group);
     assert.equal(other.role, "member");
@@ -409,6 +458,68 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.equal(await scalar("select count(*) from abonman_private.departed_members where group_id=$1", gid), 0);
     assert.equal(await scalar("select count(*) from profiles"), users.length);
     await db.exec("set role authenticated");
+    await login(0);
+  });
+
+  await t.test("independent counters preserve existing linked goals, reject stale edits and respect the assist toggle", async () => {
+    await login(0);
+    const id = await scalar("insert into matches(group_id,title,kickoff_at) values ($1,'Goller',now()+interval '1 day') returning id",group);
+    const second = await scalar("select id from group_members where user_id=$1 and group_id=$2",users[3],group);
+    await db.query("insert into match_registrations(match_id,member_id,team) values ($1,$2,'A'),($1,$3,'A')",[id,owner.member_id,second]);
+    const pair = await scalar("insert into match_goals(match_id,team,scorer_member_id,assist_member_id) values ($1,'A',$2,$3) returning id",id,owner.member_id,second);
+    const update = changes => scalar("select rpc_save_match_totals($1,$2,$3)",group,id,JSON.stringify(changes));
+    const scorer = {member_id:owner.member_id,team:'A',goals:2,assists:0,old_goals:1,old_assists:0};
+    await update([scorer]);
+    await assert.rejects(update([scorer]),/değişti/);
+    assert.equal(await scalar("select assist_member_id from match_goals where id=$1",pair),second);
+    await update([{...scorer,old_goals:2,goals:0}]);
+    assert.equal(await scalar("select scorer_member_id from match_goals where id=$1",pair),null);
+    assert.equal(await scalar("select assist_member_id from match_goals where id=$1",pair),second);
+    const helper = {member_id:second,team:'A',goals:0,assists:0,old_goals:0,old_assists:1};
+    const settings = await scalar("select settings from groups where id=$1",group);
+    await db.query("update groups set settings=jsonb_set(settings,'{feature_toggles,assists}','false') where id=$1",[group]);
+    await assert.rejects(update([helper]),/asist kaydı kapalı/);
+    await db.query("update groups set settings=$2 where id=$1",[group,JSON.stringify(settings)]);
+    await update([helper]);
+    assert.equal(await scalar("select count(*) from match_goals where match_id=$1",id),0);
+  });
+
+  await t.test("primary keepers have no skills and an entirely skipped ballot awards no MVP",async()=>{
+    await login(3);
+    await db.exec("update profiles set positions=array['KL','DEF'] where id=auth.uid()");
+    await login(0);
+    const keeper = await scalar("select id from group_members where group_id=$1 and user_id=$2",group,users[3]);
+    const field = await scalar("select id from group_members where group_id=$1 and user_id=$2",group,users[4]);
+    const stars = {pace:4,shooting:5,passing:3,defending:5,physical:4,goalkeeping:1};
+    const set = who => scalar("select rpc_set_initial_player_ratings($1,$2)",who,JSON.stringify(stars));
+    await assert.rejects(set(keeper), /Kalecilere/);
+    await set(owner.member_id);
+    const cards = await rows("select * from rpc_get_field_cards($1)",group);
+    const k = cards.find(c=>c.member_id===keeper);
+    assert.equal(k.overall,null);
+    assert.equal(k.pace,null);
+    assert.equal(k.initial_ratings,null);
+    assert.equal(Object.hasOwn(k,'goalkeeping'),false);
+    const c = cards.find(c=>c.member_id===owner.member_id);
+    assert.equal(Number(c.overall),4.2);
+    assert.equal(Object.hasOwn(c.initial_ratings,'goalkeeping'),false);
+    const id = await scalar("insert into matches(group_id,title,kickoff_at,status,voting_closes_at) values ($1,'Pazar',now()+interval '45 days','completed',now()+interval '1 day') returning id",group);
+    await db.query("insert into match_registrations(match_id,member_id,team) values ($1,$2,'A'),($1,$3,'B'),($1,$4,'B')",[id,owner.member_id,keeper,field]);
+    const pending = () => scalar("select rpc_pending_match_rating(array[$1]::uuid[])", group);
+    assert.notEqual((await pending())?.id,id);
+    await db.query("update matches set score_a=0,score_b=0 where id=$1",[id]);
+    assert.equal((await pending()).id,id);
+    await assert.rejects(scalar("select rpc_submit_match_ratings($1,$2)",id,JSON.stringify([{target_member_id:keeper,attributes:stars}])),/saha oyuncularını/);
+    for(const i of [0,3,4]) {
+      await login(i);
+      const response=await scalar("select rpc_submit_match_ratings($1,'[]')",id);
+      assert.equal(response.auto_revealed,i===4);
+      assert.notEqual((await pending())?.id,id);
+    }
+    const summary=await scalar("select rpc_get_match_voting_summary($1)",id);
+    assert.equal(summary.mvp_member_id,null);
+    assert.deepEqual(summary.players,[]);
+    assert.equal(summary.voters_count,3);
     await login(0);
   });
 

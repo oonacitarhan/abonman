@@ -13,6 +13,7 @@ import 'balance.dart';
 part 'teams.dart';
 part 'pitch.dart';
 part 'post_game.dart';
+part 'totals.dart';
 part 'ballot.dart';
 
 const _sides = ['A', 'B'];

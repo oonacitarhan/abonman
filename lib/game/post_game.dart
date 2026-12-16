@@ -33,7 +33,8 @@ class _PostGameTabState extends State<PostGameTab> {
     final (goals, summary) = await (
       db
           .from('match_goals')
-          .select()
+          .select('team,scorer_member_id,assist_member_id')
+          .eq('group_id', match['group_id'])
           .eq('match_id', match['id'])
           .order('created_at', ascending: true),
       complete &&
@@ -145,6 +146,7 @@ class _PostGameTabState extends State<PostGameTab> {
             'voting_closes_at': voting ? closes.toIso8601String() : null,
           },
         })
+        .eq('group_id', match['group_id'])
         .eq('id', match['id'])
         .eq('status', match['status'])
         .select('id')
@@ -152,40 +154,13 @@ class _PostGameTabState extends State<PostGameTab> {
     await _afterWrite(match, activity: activity);
   }
 
-  Future<void> _addGoal() async {
-    final match = widget.match;
-    final result = await sheet<Json>(
+  Future<void> _editTotals(List<Json> goals) async {
+    final fixture = match;
+    final changed = await push<bool>(
       context,
-      _GoalEditor(match, lineup, assists),
+      _TotalsEditor(fixture, widget.roster, goals, assists),
     );
-    if (result == null || !mounted) return;
-    await db.from('match_goals').insert({
-      'group_id': match['group_id'],
-      'match_id': match['id'],
-      ...result,
-    });
-    await _afterWrite(match);
-  }
-
-  Future<void> _removeGoal(Json goal, String name) async {
-    final match = widget.match;
-    if (!await confirm(
-      context,
-      'Gol silinsin mi?',
-      '$name için bu gol ve varsa asist kaydı silinecek. Maç skoru değişmeyecek.',
-      label: 'Sil',
-      danger: true,
-    )) {
-      return;
-    }
-    await db
-        .from('match_goals')
-        .delete()
-        .eq('match_id', match['id'])
-        .eq('id', goal['id'])
-        .select('id')
-        .single();
-    await _afterWrite(match);
+    if (changed == true && mounted) await _afterWrite(fixture);
   }
 
   Future<void> _attendance() async {
@@ -233,6 +208,7 @@ class _PostGameTabState extends State<PostGameTab> {
     await db
         .from('match_registrations')
         .update({'status': next})
+        .eq('group_id', match['group_id'])
         .eq('id', row['id'])
         .eq('match_id', match['id'])
         .eq('member_id', row['member_id'])
@@ -255,17 +231,8 @@ class _PostGameTabState extends State<PostGameTab> {
 
   Future<void> _vote() async {
     final me = context.club.memberId;
-    final saved = await db
-        .from('match_ratings')
-        .select('target_member_id, attributes, is_mvp_vote')
-        .eq('match_id', match['id'])
-        .eq('voter_member_id', me);
-    if (!mounted) return;
-    final targets = lineup.where((p) => p['member_id'] != me).toList();
-    if (targets.isEmpty) return;
-    final changed = await push<bool>(context, _Ballot(match, targets, saved));
-    if (changed == true && mounted) {
-      toast(context, 'Oyların kaydedildi.');
+    final changed = await openMatchBallot(context, match, me, lineup: lineup);
+    if (changed && mounted) {
       setState(_reload);
       widget.refresh();
     }
@@ -323,11 +290,12 @@ class _PostGameTabState extends State<PostGameTab> {
     final names = {
       for (final row in widget.roster) row['member_id']: _name(row),
     };
+    final totals = _tallies(goals);
     final voters = summary?['voters_count'] ?? 0;
     final eligible = summary?['eligible_voters_count'] ?? 0;
     final canVote =
         voting &&
-        lineup.length >= 2 &&
+        lineup.any((r) => _rateable(r, context.club.memberId)) &&
         lineup.any((r) => r['member_id'] == context.club.memberId);
     final reveal = summary?['is_revealed'] == true;
     final closing = summary?['voting_closes_at'];
@@ -416,8 +384,9 @@ class _PostGameTabState extends State<PostGameTab> {
                   match['title'],
                   "${_team(match, 'A')} $score ${_team(match, 'B')}",
                   if (mvp != null) "Maçın oyuncusu: ${mvp['display_name']}",
-                  if (goals.isNotEmpty)
-                    "Goller: ${goals.map((g) => names[g['scorer_member_id']] ?? 'Oyuncu').join(', ')}",
+                  if (totals.values.any((t) => t.goals > 0))
+                    "Goller: ${[for (final e in totals.entries)
+                      if (e.value.goals > 0) "${names[e.key.id] ?? 'Oyuncu'}${e.value.goals > 1 ? ' × ${e.value.goals}' : ''}"].join(', ')}",
                 ].join('\n'),
                 match['id'],
               ),
@@ -435,7 +404,7 @@ class _PostGameTabState extends State<PostGameTab> {
               SectionTitle(
                 reveal ? 'Maç puanları' : 'Maç oylaması',
                 trailing: Text(
-                  '$voters / $eligible oy',
+                  '$voters / $eligible yanıt',
                   style: TextStyle(color: context.c.secondary),
                 ),
               ),
@@ -445,7 +414,9 @@ class _PostGameTabState extends State<PostGameTab> {
                   _Results(
                     players,
                     summary['weights'] ?? context.club.settings['mvp_weights'],
-                  ),
+                  )
+                else
+                  const Text('Bu maç için puan verilmedi.'),
                 if (editable) ...[
                   _gap,
                   ActionButton(
@@ -463,7 +434,7 @@ class _PostGameTabState extends State<PostGameTab> {
                 const SizedBox(height: 4),
                 Text(
                   canVote
-                      ? 'Oylar gizli. Herkes oy verdiğinde veya süre dolduğunda sonuçlar açıklanır.'
+                      ? 'Oylar gizli. Herkes yanıtladığında veya süre dolduğunda sonuçlar açıklanır.'
                       : voting
                       ? 'Yalnızca maçta oynayanlar oy verebilir.'
                       : 'Grup yöneticisi oylamayı kapattı.',
@@ -495,63 +466,41 @@ class _PostGameTabState extends State<PostGameTab> {
             _section,
             SectionTitle(assists ? 'Goller ve asistler' : 'Goller'),
             _gap,
-            if (goals.isEmpty)
+            if (totals.isEmpty && !editable)
               Text(
                 'Henüz gol kaydı yok.',
                 style: TextStyle(color: context.c.secondary),
-              )
-            else
-              Panel(
-                padding: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    for (final goal in goals)
-                      ListTile(
-                        leading: Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: _color(
-                              match['team_${goal['team'].toString().toLowerCase()}_color'],
-                            ),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: context.c.strong),
-                          ),
-                        ),
-                        title: Text(
-                          names[goal['scorer_member_id']] ?? 'Oyuncu',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          [
-                            _team(match, goal['team']),
-                            if (assists && goal['assist_member_id'] != null)
-                              "Asist: ${names[goal['assist_member_id']] ?? 'Oyuncu'}",
-                          ].join(' · '),
-                        ),
-                        trailing: editable
-                            ? IconButton(
-                                tooltip: 'Golü sil',
-                                icon: const Icon(LucideIcons.trash2, size: 18),
-                                onPressed: () => _run(
-                                  () => _removeGoal(
-                                    goal,
-                                    names[goal['scorer_member_id']] ?? 'Oyuncu',
-                                  ),
-                                ),
-                              )
-                            : null,
-                      ),
-                  ],
-                ),
               ),
+            for (final side in _sides)
+              if (totals.entries.any(
+                (e) => e.key.side == side && (e.value.goals > 0 || assists),
+              )) ...[
+                _TeamName(side, match),
+                for (final entry in totals.entries)
+                  if (entry.key.side == side &&
+                      (entry.value.goals > 0 || assists))
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(names[entry.key.id] ?? 'Oyuncu'),
+                      trailing: Text(
+                        [
+                          if (entry.value.goals > 0) '${entry.value.goals} gol',
+                          if (assists && entry.value.assists > 0)
+                            '${entry.value.assists} asist',
+                        ].join('  ·  '),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                _gap,
+              ],
             if (editable) ...[
-              _gap,
               ActionButton(
-                'Gol ekle',
+                assists ? 'Golleri ve asistleri düzenle' : 'Golleri düzenle',
                 secondary: true,
-                icon: LucideIcons.plus,
-                onPressed: lineup.isEmpty ? null : _addGoal,
+                icon: LucideIcons.pencil,
+                onPressed: lineup.isEmpty && totals.isEmpty
+                    ? null
+                    : () => _editTotals(goals),
               ),
               if (lineup.isEmpty)
                 const Text('Gol eklemek için önce kadroya oyuncu ekle.'),
@@ -598,7 +547,10 @@ class _ScoreEditor extends StatefulWidget {
 class _ScoreEditorState extends State<_ScoreEditor> {
   late final counts = {
     for (final s in _sides)
-      s: widget.goals.where((g) => g['team'] == s).length.clamp(0, 99),
+      s: widget.goals
+          .where((g) => g['team'] == s && g['scorer_member_id'] != null)
+          .length
+          .clamp(0, 99),
   };
   late final scores = <String, int>{
     for (final s in _sides)
@@ -674,101 +626,6 @@ class _ScoreEditorState extends State<_ScoreEditor> {
             onPressed: () => _submit(true),
           ),
         ],
-      ],
-    );
-  }
-}
-
-class _GoalEditor extends StatefulWidget {
-  const _GoalEditor(this.match, this.lineup, this.assists);
-  final Json match;
-  final List<Json> lineup;
-  final bool assists;
-  @override
-  State<_GoalEditor> createState() => _GoalEditorState();
-}
-
-class _GoalEditorState extends State<_GoalEditor> {
-  String side = 'A';
-  String? scorer, assist;
-  @override
-  Widget build(BuildContext context) {
-    final roster = [
-      ...widget.lineup.where((p) => p['team'] == side),
-      ...widget.lineup.where((p) => p['team'] != side),
-    ];
-    Widget field(bool goal) => DropdownButtonFormField<String>(
-      key: ValueKey((side, goal, goal ? null : scorer)),
-      initialValue: goal ? scorer : assist,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: goal ? 'Golü atan' : 'Asist yapan',
-      ),
-      items: [
-        if (!goal)
-          const DropdownMenuItem(value: null, child: Text('Asist yok')),
-        for (final row in roster)
-          if (goal || row['member_id'] != scorer)
-            DropdownMenuItem(
-              value: row['member_id'] as String,
-              child: Text(
-                [
-                  _name(row),
-                  if (row['team'] != null) _team(widget.match, row['team']),
-                ].join(' · '),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-      ],
-      onChanged: (value) => setState(() {
-        if (goal) {
-          scorer = value;
-          if (assist == value) assist = null;
-        } else {
-          assist = value;
-        }
-      }),
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const SectionTitle('Gol ekle'),
-        _gap,
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<String>(
-            showSelectedIcon: false,
-            selected: {side},
-            segments: [
-              for (final s in _sides)
-                ButtonSegment(value: s, label: _TeamName(s, widget.match)),
-            ],
-            onSelectionChanged: (value) => setState(() {
-              side = value.first;
-              scorer = null;
-              assist = null;
-            }),
-          ),
-        ),
-        _gap,
-        field(true),
-        if (widget.assists) ...[_gap, field(false)],
-        _gap,
-        Text(
-          'Bu kayıt skoru değiştirmez. Skor ekranında gollere eşitleyebilirsin.',
-          style: TextStyle(color: context.c.secondary),
-        ),
-        _gap,
-        ActionButton(
-          'Golü kaydet',
-          onPressed: scorer == null
-              ? null
-              : () async => Navigator.pop(context, <String, dynamic>{
-                  'team': side,
-                  'scorer_member_id': scorer,
-                  'assist_member_id': assist,
-                }),
-        ),
       ],
     );
   }

@@ -42,7 +42,7 @@ class PlayerCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (showScores)
+                          if (showScores && !player.goalkeeper)
                             FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text.rich(
@@ -114,7 +114,7 @@ class PlayerCard extends StatelessWidget {
               ],
             ),
           ),
-          if (showScores) ...[
+          if (showScores && !player.goalkeeper) ...[
             for (final e in attributes.entries) ...[
               const Divider(height: 1, indent: 18, endIndent: 18),
               Padding(

@@ -6,7 +6,6 @@ const skills = {
   'passing': 'Pas',
   'defending': 'Defans',
   'physical': 'Fizik',
-  'goalkeeping': 'Kalecilik',
 };
 
 class Footballer {
@@ -39,14 +38,15 @@ class Footballer {
     double score(String key) =>
         ((card[key] as num?) ?? 0).clamp(0, 5).toDouble();
     final dedicated = row['slot_type'] == 'gk';
+    final keeper = dedicated || card['primary_position'] == 'KL';
     return Footballer(
       row['id'],
       row['member_id'],
       name,
       dedicated ? 'KL' : card['primary_position'] ?? 'ORT',
-      score('overall'),
-      skills.keys.map(score).toList(),
-      recentAverage: (card['avg_rating'] as num?)?.toDouble(),
+      keeper ? 0 : score('overall'),
+      keeper ? const [] : skills.keys.map(score).toList(),
+      recentAverage: keeper ? null : (card['avg_rating'] as num?)?.toDouble(),
       number: card['shirt_number'],
       canKeep: card['positions']?.contains('KL') ?? false,
       dedicated: dedicated,
@@ -57,7 +57,11 @@ class Footballer {
 class _Stats {
   _Stats(List<Footballer> players) {
     double best = 0, second = 0;
+    int field = 0;
     for (final p in players) {
+      positions[p.position] = (positions[p.position] ?? 0) + 1;
+      if (p.keeper) continue;
+      field++;
       total += p.overall;
       form += p.recentAverage ?? p.overall;
       if (p.overall >= best) {
@@ -66,20 +70,20 @@ class _Stats {
       } else {
         second = max(second, p.overall);
       }
-      positions[p.position] = (positions[p.position] ?? 0) + 1;
       for (int i = 0; i < stars.length; i++) {
         stars[i] += p.stars[i];
       }
     }
-    average = total / players.length;
-    form /= players.length;
-    top = players.length == 1 ? best : (best + second) / 2;
+    if (field == 0) return;
+    average = total / field;
+    form /= field;
+    top = field == 1 ? best : (best + second) / 2;
     for (int i = 0; i < stars.length; i++) {
-      stars[i] = (stars[i] * 10 / players.length).round() / 10;
+      stars[i] = (stars[i] * 10 / field).round() / 10;
     }
   }
   double total = 0, average = 0, form = 0, top = 0;
-  final stars = List<double>.filled(6, 0);
+  final stars = List<double>.filled(skills.length, 0);
   final positions = <String, int>{};
 }
 
@@ -105,8 +109,8 @@ Balance evaluate(List<Footballer> a, List<Footballer> b) {
     if (pos == 'KL') keepers = diff - diff % 2;
   }
   double delta = 0;
-  for (int i = 0; i < 6; i++) {
-    delta += (left.stars[i] - right.stars[i]).abs() / 6;
+  for (int i = 0; i < skills.length; i++) {
+    delta += (left.stars[i] - right.stars[i]).abs() / skills.length;
   }
   final size = max(0, (a.length - b.length).abs() - 1);
   final cost =

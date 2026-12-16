@@ -46,7 +46,7 @@ class _TeamsTabState extends State<TeamsTab>
     final String groupId = widget.match['group_id'];
     final (cards, form) = await (
       db
-          .rpc('rpc_get_player_star_cards', params: {'p_group_id': groupId})
+          .rpc('rpc_get_field_cards', params: {'p_group_id': groupId})
           .inFilter('member_id', ids),
       _usesForm(widget)
           ? fetchRosterForm(groupId, members: ids)
@@ -272,7 +272,8 @@ class _TeamsTabState extends State<TeamsTab>
         );
     final selected = players.where((p) => p.id == _selected).firstOrNull;
     final hasTeams = _slots.isNotEmpty;
-    final rated = players.where((p) => p.overall > 0).length;
+    final field = players.where((p) => !p.keeper);
+    final rated = field.where((p) => p.overall > 0).length;
     if (!hasTeams && !edit) {
       return const EmptyView(
         'Takımlar henüz belli değil',
@@ -385,9 +386,9 @@ class _TeamsTabState extends State<TeamsTab>
               ),
               _gap,
               if (edit) ...[
-                if (rated < players.length)
+                if (rated < field.length)
                   Text(
-                    '$rated/${players.length} oyuncunun puanı var. Puanı olmayanlar sıfır kabul edilir.',
+                    '${field.length} saha oyuncusundan $rated tanesinin puanı var. Puanı olmayan saha oyuncuları sıfır kabul edilir.',
                     style: TextStyle(fontSize: 13, color: context.c.secondary),
                   ),
                 if (_dirty || !valid) ...[

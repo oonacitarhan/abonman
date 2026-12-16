@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show FlutterAuthClientOptions, Supabase;
 
+import 'screenshots.dart';
+
 // A complete PostgREST response shape, including the nested match join.
 const player = <String, dynamic>{
   'id': 'user',
@@ -23,14 +25,13 @@ const player = <String, dynamic>{
   'dominant_foot': 'Sağ',
   'role': 'member',
   'is_guest': false,
-  'overall': 4.07,
+  'overall': 4.44,
   'vote_count': 22,
   'pace': 4.5,
   'shooting': 5,
   'passing': 4.22,
   'defending': 3.78,
   'physical': 4.7,
-  'goalkeeping': 2.22,
   'avg_rating': 4.1,
   'mvps': 1,
   'rating_form': [4.1],
@@ -67,17 +68,22 @@ void main() {
     theme: (_) {},
     child: ClubScope(
       club: club,
-      child: MaterialApp(
-        locale: const Locale('tr', 'TR'),
-        supportedLocales: const [Locale('tr', 'TR')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        theme: abonmanTheme(Brightness.dark),
-        home: Scaffold(body: child),
+      child: RepaintBoundary(
+        key: const ValueKey('screen'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('tr', 'TR'),
+          supportedLocales: const [Locale('tr', 'TR')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: abonmanTheme(Brightness.dark),
+          home: Scaffold(body: child),
+        ),
       ),
     ),
   );
 
   setUpAll(() async {
+    await loadTestFonts();
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
       url: 'https://fixture.invalid',
@@ -108,7 +114,7 @@ void main() {
               'avg_rating': null,
             },
           ],
-          'rpc_get_player_star_cards' => [player],
+          'rpc_get_field_cards' => [player],
           'rpc_get_leaderboard' => {
             'completed_matches_count': 1,
             'players': [player],
@@ -162,7 +168,7 @@ void main() {
       for (final text in ['G', 'B', 'M', '3,75', 'Maç yok', '—']) {
         expect(find.text(text), findsOneWidget);
       }
-      for (final text in ['4,07', '22 oy', 'Genel puan']) {
+      for (final text in ['4,44', '22 oy', 'Genel puan']) {
         expect(find.text(text), findsNothing);
       }
       expect(
@@ -174,6 +180,8 @@ void main() {
       await tester.tap(find.text('İlker Özdemir · Sen'));
       await tester.pumpAndSettle();
       expect(find.text('22 maç oyu'), findsOneWidget);
+      expect(find.text('Kalecilik'), findsNothing);
+      await shot(tester, 'people_dark');
       expect(find.text('Başlangıç puanlarını düzenle'), findsNothing);
       expect(
         bodies,

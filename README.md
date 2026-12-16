@@ -6,7 +6,7 @@ Private Turkish football groups, squads and season results on Android, iOS and [
 | --- | --- | --- |
 | ![Match list](docs/screenshots/maclar-dark.png) | ![Pitch](docs/screenshots/game_pitch.png) | ![Card](docs/screenshots/people_dark.png) |
 
-These previews use sample players and scores. See the roster in [dark](docs/screenshots/roster-dark.png) and [light](docs/screenshots/roster-light.png) themes, [player setup](docs/screenshots/player-setup.png), [season dates](docs/screenshots/season-editor.png), the [light match list](docs/screenshots/maclar-light.png) and [voting](docs/screenshots/game_vote.png).
+These previews use sample players and scores. See the roster in [dark](docs/screenshots/roster-dark.png) and [light](docs/screenshots/roster-light.png) themes, [player setup](docs/screenshots/player-setup.png), [season dates](docs/screenshots/season-editor.png), the [light match list](docs/screenshots/maclar-light.png), [match totals](docs/screenshots/match-totals.png) and [voting](docs/screenshots/game_vote.png).
 
 ## Joining the project on a Mac
 
@@ -96,11 +96,17 @@ Tap the **group name** above any tab to [switch groups](docs/screenshots/groups-
 
 Owners and admins create or edit seasons in **Profil → Yönetim paneli → Sezonlar**. Both dates are inclusive in Türkiye. The end date can be left open. Date changes also recalculate past matches. An active season opens by default in the standings and takes priority if ranges overlap. Without a matching active season, the most recently started matching season wins. Matches outside these dates appear in all-time statistics.
 
+## After the match
+
+In the match's **Skor ve oy** tab, organizers can use **Golleri ve asistleri düzenle** to adjust every player's totals in one list. Save once, then use **Skoru gir** to confirm the score and complete the match. The goal counters and the official score can differ, for example when a scorer is unknown.
+
+Players who took part get a prompt on launch or resume while voting is open. **Şimdi değil** dismisses it on that device. The ballot stays accessible from the match. **Atla** skips one player. **Puan vermeden bitir** records a response without giving anyone a score. The MVP pick is optional. Goalkeepers can vote but receive no skill ratings.
+
 ## Backend maintainers only
 
-For installations already on 0015, apply only [0016_group_departure.sql](supabase/migrations/0016_group_departure.sql) before releasing the new client. It adds the leave and delete RPCs, preserves match history for returning players and limits the roster to current players and guests. No new environment variables or Edge Function deployments are required.
+For existing installations on 0016, apply [0017_match_totals.sql](supabase/migrations/0017_match_totals.sql) followed by [0018_optional_field_ratings.sql](supabase/migrations/0018_optional_field_ratings.sql) before releasing this client. They add independent goal and assist counters, optional votes, the pending match lookup and five-skill calculations. Historical rating rows and linked goal records are preserved. Update both mobile clients for the new ballot. No environment or Edge Function changes are required.
 
-For a **new empty project** apply migrations 0001–0016 in order using the Supabase CLI, then deploy the functions from the repository root.
+For a **new empty project** apply migrations 0001–0018 in order using the Supabase CLI, then deploy the functions from the repository root.
 
 ```sh
 supabase login

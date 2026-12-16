@@ -20,6 +20,8 @@ void main() {
   final groups = {'a': 'Salı Akşamı', 'b': 'Pazar Sabahı'};
   final rosterRequests = <String>[];
   late SharedPreferences prefs;
+  String? pendingMatch;
+  int checks = 0;
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -33,7 +35,7 @@ void main() {
         persistSession: false,
       ),
       httpClient: MockClient((req) async {
-        Response json(Object data) => Response.bytes(
+        Response json(Object? data) => Response.bytes(
           utf8.encode(jsonEncode(data)),
           200,
           request: req,
@@ -64,6 +66,40 @@ void main() {
                   'profiles': profile,
                 },
             ]);
+          case 'rpc_pending_match_rating':
+            checks++;
+            return json(
+              pendingMatch == null
+                  ? null
+                  : {
+                      'group_id': 'b',
+                      'member_id': 'member-b',
+                      'id': pendingMatch,
+                      'group_name': 'Pazar Sabahı',
+                      'title': 'Pazar maçı',
+                      'team_a_name': 'Beyaz',
+                      'team_b_name': 'Siyah',
+                      'score_a': 3,
+                      'score_b': 2,
+                    },
+            );
+          case 'match_registrations':
+            if (req.url.queryParameters['group_id'] != 'eq.b') return json([]);
+            return json([
+              for (final member in ['member-b', 'friend'])
+                {
+                  'member_id': member,
+                  'status': 'main',
+                  'team': 'A',
+                  'group_members': {
+                    'profiles': {
+                      'display_name': member == 'friend' ? 'Efe' : 'Deniz',
+                    },
+                  },
+                },
+            ]);
+          case 'match_ratings':
+            return json([]);
           case 'profiles':
             return json(profile);
           case 'matches':
@@ -86,6 +122,51 @@ void main() {
     );
   });
   tearDownAll(() => Supabase.instance.dispose());
+
+  testWidgets(
+    'a scored match prompts on startup, respects dismissal and opens a later ballot on resume',
+    (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+        const EventChannel('com.llfbandit.app_links/events'),
+        MockStreamHandler.inline(onListen: (_, _) {}),
+      );
+      pendingMatch = 'first';
+      await tester.pumpWidget(Abonman(prefs));
+      await tester.pumpAndSettle();
+      expect(find.text('Son maçını puanla'), findsOneWidget);
+      expect(find.text('Pazar Sabahı · Pazar maçı'), findsOneWidget);
+      await tester.tap(find.text('Şimdi değil'));
+      await tester.pumpAndSettle();
+      Future<void> resume() async {
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await resume();
+      expect(checks, greaterThan(1));
+      expect(find.text('Son maçını puanla'), findsNothing);
+      pendingMatch = 'second';
+      await resume();
+      await tester.tap(find.text('Puanla'));
+      await tester.pumpAndSettle();
+      expect(find.text('Efe'), findsOneWidget);
+      expect(prefs.getString('group.me'), 'a');
+      pendingMatch = null;
+      await tester.pumpWidget(const SizedBox());
+      final closed = db.realtime.disconnect();
+      await tester.pump(const Duration(seconds: 7));
+      await closed;
+    },
+  );
 
   testWidgets(
     'switch on Kadro, leave, then delete the last group without signing out',
