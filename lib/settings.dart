@@ -109,12 +109,31 @@ class _JoinFormState extends State<JoinForm> {
   );
 }
 
+/// Extracts an 8-character invite code from a raw code, URL, or pasted WhatsApp message.
 String inviteCode(String input) {
   final value = input.trim();
+  if (value.isEmpty) return '';
+  final fromLink = RegExp(
+    r'davet/([A-Za-z0-9]{8})(?![A-Za-z0-9])',
+    caseSensitive: false,
+  ).firstMatch(value);
+  if (fromLink != null) return fromLink.group(1)!.toUpperCase();
+  final fromLabel = RegExp(
+    r'davet\s+kod(?:un|u)?\s*[:\-]?\s*([A-Za-z0-9]{8})(?![A-Za-z0-9])',
+    caseSensitive: false,
+  ).firstMatch(value);
+  if (fromLabel != null) return fromLabel.group(1)!.toUpperCase();
+  if (value.contains(RegExp(r'\s'))) {
+    final standalone = RegExp(
+      r'(?<![A-Za-z0-9])([A-Za-z0-9]{8})(?![A-Za-z0-9])',
+    ).firstMatch(value);
+    if (standalone != null) return standalone.group(1)!.toUpperCase();
+  }
   final uri = Uri.tryParse(value);
   if (uri != null && uri.hasScheme && uri.pathSegments.isNotEmpty) {
     if (uri.host == 'davet' || uri.pathSegments.first == 'davet') {
-      return uri.pathSegments.last.toUpperCase();
+      final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+      if (segs.isNotEmpty) return segs.last.toUpperCase();
     }
   }
   return value.toUpperCase();

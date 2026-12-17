@@ -13,10 +13,12 @@ class GroupData<T> extends StatefulWidget {
     required this.load,
     required this.builder,
     this.period = activePeriod,
+    this.loadingKind = LoadingKind.general,
   });
   final Future<T> Function(String groupId) load;
   final ContentBuilder<T> builder;
   final String period;
+  final LoadingKind loadingKind;
   @override
   State<GroupData<T>> createState() => _GroupDataState<T>();
 }
@@ -52,7 +54,9 @@ class _GroupDataState<T> extends State<GroupData<T>> {
   Widget build(BuildContext context) => FutureBuilder<T>(
     future: result,
     builder: (context, state) {
-      if (state.connectionState != ConnectionState.done) return LoadingView();
+      if (state.connectionState != ConnectionState.done) {
+        return LoadingView(kind: widget.loadingKind);
+      }
       if (state.hasError) return LoadError(refresh);
       return RefreshIndicator(
         onRefresh: refresh,
@@ -68,13 +72,16 @@ class PlayerSearch extends StatelessWidget {
     this.changed, {
     super.key,
     this.hint = 'İsim, kullanıcı adı veya mevki ara',
+    this.autofocus = false,
   });
   final TextEditingController controller;
   final VoidCallback changed;
   final String hint;
+  final bool autofocus;
   @override
   Widget build(BuildContext context) => TextField(
     controller: controller,
+    autofocus: autofocus,
     onChanged: (_) => changed(),
     autocorrect: false,
     textInputAction: TextInputAction.search,
@@ -132,9 +139,10 @@ class SortMenu extends StatelessWidget {
 }
 
 class SeasonMenu extends StatelessWidget {
-  const SeasonMenu(this.data, this.select, {super.key});
+  const SeasonMenu(this.data, this.select, {super.key, this.compact = false});
   final Standings data;
   final ValueChanged<String> select;
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     final options = <String, String>{
@@ -146,9 +154,13 @@ class SeasonMenu extends StatelessWidget {
       key: ValueKey(data.period),
       initialValue: data.period ?? allTime,
       icon: const Icon(LucideIcons.chevronDown, size: 18),
-      decoration: const InputDecoration(
-        labelText: 'Dönem',
-        prefixIcon: Icon(LucideIcons.calendarDays, size: 19),
+      decoration: InputDecoration(
+        labelText: compact ? null : 'Dönem',
+        isDense: compact,
+        contentPadding: compact
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 10)
+            : null,
+        prefixIcon: Icon(LucideIcons.calendarDays, size: compact ? 17 : 19),
       ),
       isExpanded: true,
       items: [
@@ -173,25 +185,43 @@ class QuickFilter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      showCheckmark: false,
-      onSelected: (_) => toggle(),
-      labelStyle: TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w600,
-        color: selected ? c.accent : c.secondary,
+    return PressableScale(
+      child: ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        onSelected: (_) => toggle(),
+        labelStyle: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: selected ? c.accent : c.secondary,
+        ),
+        shape: const StadiumBorder(),
+        side: BorderSide(
+          color: selected ? c.accent.withValues(alpha: .35) : c.line,
+        ),
+        selectedColor: c.tint(c.accent),
+        backgroundColor: c.surface,
+        materialTapTargetSize: MaterialTapTargetSize.padded,
       ),
-      shape: const StadiumBorder(),
-      side: BorderSide(
-        color: selected ? c.accent.withValues(alpha: .35) : c.line,
-      ),
-      selectedColor: c.tint(c.accent),
-      backgroundColor: c.surface,
-      materialTapTargetSize: MaterialTapTargetSize.padded,
     );
   }
+}
+
+class ChipStripFade extends StatelessWidget {
+  const ChipStripFade({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    shaderCallback: (bounds) => const LinearGradient(
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+      colors: [Colors.white, Colors.white, Colors.transparent],
+      stops: [0.0, 0.88, 1.0],
+    ).createShader(bounds),
+    blendMode: BlendMode.dstIn,
+    child: child,
+  );
 }
 
 class ResultMarks extends StatelessWidget {
@@ -215,7 +245,9 @@ class ResultMarks extends StatelessWidget {
               vertical: 3,
             ),
             decoration: BoxDecoration(
-              color: c.tint(colors[r] ?? c.secondary),
+              color: (colors[r] ?? c.secondary).withValues(
+                alpha: c.dark ? 0.14 : 0.08,
+              ),
               borderRadius: BorderRadius.circular(5),
             ),
             child: Text(
@@ -225,13 +257,25 @@ class ResultMarks extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 12,
-                color: colors[r],
+                color: colors[r] ?? c.secondary,
               ),
             ),
           ),
       ],
     );
   }
+}
+
+class DetailWidth extends StatelessWidget {
+  const DetailWidth({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
+      child: child,
+    ),
+  );
 }
 
 const pagePadding = EdgeInsets.fromLTRB(16, 16, 16, 32);

@@ -2,43 +2,60 @@ import '../admin.dart' show openGroupMembers;
 import '../core.dart';
 import '../settings.dart';
 
-enum _GroupAction { join, create, transfer, leave, delete }
+enum _GroupAction { join, create }
+
+Preferences _readPrefs(BuildContext context) =>
+    context.getInheritedWidgetOfExactType<Preferences>()!;
+
+String? _roleLabel(Object? role) => switch (role) {
+  'owner' => 'Kurucu',
+  'admin' => 'Yönetici',
+  'member' => 'Üye',
+  _ => null,
+};
+
+/// Opens the confirmation dialog to leave the currently selected group.
+Future<void> leaveGroup(BuildContext context) async {
+  final club = context.clubRead;
+  final prefs = _readPrefs(context);
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) =>
+        _Departure(club: club, delete: false, onSuccess: prefs.afterDeparture),
+  );
+}
+
+/// Opens the confirmation dialog to permanently delete the currently selected group (owner only).
+Future<void> deleteGroup(BuildContext context) async {
+  final club = context.clubRead;
+  final prefs = _readPrefs(context);
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) =>
+        _Departure(club: club, delete: true, onSuccess: prefs.afterDeparture),
+  );
+}
+
+/// Navigates to the group members screen so the owner can transfer ownership.
+Future<void> transferOwnership(BuildContext context) =>
+    openGroupMembers(context);
 
 class GroupPicker extends StatelessWidget {
   const GroupPicker({super.key});
 
   Future<void> open(BuildContext context) async {
-    final prefs = Preferences.of(context);
+    final prefs = _readPrefs(context);
     prefs.refresh();
     final action = await sheet<_GroupAction>(context, const _Groups());
     if (!context.mounted || action == null) return;
-    switch (action) {
-      case _GroupAction.join:
-      case _GroupAction.create:
-        await sheet<void>(
-          context,
-          JoinForm(create: action == _GroupAction.create),
-        );
-      case _GroupAction.transfer:
-        await openGroupMembers(context);
-      case _GroupAction.leave:
-      case _GroupAction.delete:
-        final club = context.club;
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => _Departure(
-            club: club,
-            delete: action == _GroupAction.delete,
-            onSuccess: prefs.afterDeparture,
-          ),
-        );
-    }
+    await sheet<void>(context, JoinForm(create: action == _GroupAction.create));
   }
 
   @override
   Widget build(BuildContext context) {
-    final club = context.dependOnInheritedWidgetOfExactType<ClubScope>()!.club;
+    final club = context.club;
     return Material(
       color: context.c.ground,
       shape: Border(bottom: BorderSide(color: context.c.line)),
@@ -101,23 +118,65 @@ class _Groups extends StatelessWidget {
         const SectionTitle('Gruplarım'),
         const SizedBox(height: 12),
         for (final group in prefs.groups)
-          ListTile(
-            selected: group['id'] == club.id,
-            selectedColor: c.accent,
-            selectedTileColor: c.tint(c.accent),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-            title: Text(
-              group['name'],
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            trailing: group['id'] == club.id
-                ? const Icon(LucideIcons.check, size: 20)
-                : null,
-            onTap: () {
-              Navigator.pop(context);
-              if (group['id'] != club.id) prefs.select(group['id']);
+          Builder(
+            builder: (context) {
+              final selected = group['id'] == club.id;
+              final role = _roleLabel(
+                selected ? club.member['role'] : group['role'],
+              );
+              return ListTile(
+                selected: selected,
+                selectedColor: c.accent,
+                selectedTileColor: c.tint(c.accent),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        group['name'],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (role != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected ? c.tint(c.accent) : c.field,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: selected
+                                ? c.accent.withValues(alpha: 0.35)
+                                : c.line,
+                          ),
+                        ),
+                        child: Text(
+                          role,
+                          style: TextStyle(
+                            color: selected ? c.accent : c.secondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                trailing: selected
+                    ? const Icon(LucideIcons.check, size: 20)
+                    : null,
+                onTap: () {
+                  Navigator.pop(context);
+                  if (!selected) prefs.select(group['id']);
+                },
+              );
             },
           ),
         const Divider(height: 24),
@@ -130,30 +189,6 @@ class _Groups extends StatelessWidget {
           leading: const Icon(LucideIcons.plus, size: 20),
           title: const Text('Yeni grup kur'),
           onTap: () => Navigator.pop(context, _GroupAction.create),
-        ),
-        const Divider(height: 24),
-        if (club.isOwner)
-          ListTile(
-            leading: const Icon(LucideIcons.shield, size: 20),
-            title: const Text('Kuruculuğu devret'),
-            subtitle: const Text('Ayrılmak için önce yeni bir kurucu seç.'),
-            onTap: () => Navigator.pop(context, _GroupAction.transfer),
-          ),
-        ListTile(
-          leading: Icon(
-            club.isOwner ? LucideIcons.trash2 : LucideIcons.logOut,
-            size: 20,
-            color: c.danger,
-          ),
-          title: Text(
-            club.isOwner ? 'Grubu sil' : 'Gruptan ayrıl',
-            style: TextStyle(color: c.danger),
-          ),
-          subtitle: Text(club.name),
-          onTap: () => Navigator.pop(
-            context,
-            club.isOwner ? _GroupAction.delete : _GroupAction.leave,
-          ),
         ),
       ],
     );
@@ -207,6 +242,7 @@ class _DepartureState extends State<_Departure> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     final club = widget.club;
     final deleting = widget.delete;
     final enabled = !busy && (!deleting || name == club.name);
@@ -251,20 +287,21 @@ class _DepartureState extends State<_Departure> {
               const SizedBox(height: 12),
               Semantics(
                 liveRegion: true,
-                child: Text(error!, style: TextStyle(color: context.c.danger)),
+                child: Text(error!, style: TextStyle(color: c.danger)),
               ),
             ],
           ],
         ),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: c.secondary),
             onPressed: busy ? null : () => Navigator.pop(context),
             child: const Text('Vazgeç'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: context.c.danger,
-              foregroundColor: context.c.onAccent,
+              backgroundColor: c.danger,
+              foregroundColor: c.dark ? c.ground : Colors.white,
             ),
             onPressed: enabled ? submit : null,
             child: Text(

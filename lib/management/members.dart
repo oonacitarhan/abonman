@@ -1,7 +1,24 @@
 part of '../admin.dart';
 
-String _search(String text) =>
-    text.trim().replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase();
+const _guestPositions = {
+  'KL': 'Kaleci',
+  'DEF': 'Defans',
+  'ORT': 'Orta saha',
+  'FOR': 'Forvet',
+};
+
+// Matches searchKey() in lib/people/data.dart for Turkish diacritic-insensitive search.
+String _search(String text) => text
+    .trim()
+    .replaceAll('İ', 'i')
+    .toLowerCase()
+    .replaceAll('ı', 'i')
+    .replaceAll('ç', 'c')
+    .replaceAll('ğ', 'g')
+    .replaceAll('ö', 'o')
+    .replaceAll('ş', 's')
+    .replaceAll('ü', 'u');
+
 bool _matches(Json member, String query) =>
     _search("${playerName(member)} ${member['profiles']?['username'] ?? ''}")
         .contains(_search(query));
@@ -199,6 +216,100 @@ class _MembersState extends State<_Members> {
     }, action == 'delete' ? 'Misafir silindi.' : 'Üye yetkileri güncellendi.');
   }
 
+  Future<void> _openMemberDetails(Json row, String subtitle) async {
+    final name = playerName(row);
+    final profile = row['profiles'];
+    final isGuest = row['is_guest'] == true;
+    final canManageRole =
+        !isGuest && widget.club.isOwner && row['id'] != widget.club.memberId;
+    final action = await sheet<String>(
+      context,
+      Builder(
+        builder: (ctx) {
+          final c = ctx.c;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  PersonAvatar(name, url: profile?['avatar_url'], size: 48),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (subtitle.isNotEmpty)
+                          Text(
+                            subtitle,
+                            style: TextStyle(color: c.secondary, fontSize: 14),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (isGuest || canManageRole) ...[
+                const Divider(height: 24),
+                if (isGuest) ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(LucideIcons.gitMerge, size: 20),
+                    title: const Text('Üyeyle birleştir'),
+                    onTap: () => Navigator.pop(ctx, 'merge'),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      LucideIcons.trash2,
+                      size: 20,
+                      color: c.danger,
+                    ),
+                    title: Text(
+                      'Misafiri sil',
+                      style: TextStyle(color: c.danger),
+                    ),
+                    onTap: () => Navigator.pop(ctx, 'delete'),
+                  ),
+                ] else ...[
+                  if (row['role'] == 'admin')
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(LucideIcons.shieldOff, size: 20),
+                      title: const Text('Yönetici yetkisini kaldır'),
+                      onTap: () => Navigator.pop(ctx, 'member'),
+                    )
+                  else
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(LucideIcons.shieldCheck, size: 20),
+                      title: const Text('Yönetici yap'),
+                      onTap: () => Navigator.pop(ctx, 'admin'),
+                    ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(LucideIcons.crown, size: 20),
+                    title: const Text('Kuruculuğu devret'),
+                    onTap: () => Navigator.pop(ctx, 'owner'),
+                  ),
+                ],
+              ],
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || action == null) return;
+    await updateMember(row, action);
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = (guests ? visitors : users)
@@ -261,15 +372,18 @@ class _MembersState extends State<_Members> {
           'admin' => 'Yönetici',
           _ => 'Oyuncu',
         };
+        final guestPos = _guestPositions[row['guest_position']] ?? 'Misafir';
         final parts = <String>[
-          if (guests) row['guest_position'] ?? 'Misafir' else role,
+          if (guests) guestPos else role,
           if (profile?['username'] != null) "@${profile['username']}",
         ];
+        final subtitle = parts.join(' · ');
         return ListTile(
           contentPadding: EdgeInsets.zero,
+          onTap: () => _openMemberDetails(row, subtitle),
           leading: PersonAvatar(name, url: profile?['avatar_url']),
           title: Text(name),
-          subtitle: Text(parts.join(' · ')),
+          subtitle: Text(subtitle),
           trailing:
               !guests &&
                   (!widget.club.isOwner || row['id'] == widget.club.memberId)

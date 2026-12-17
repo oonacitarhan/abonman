@@ -21,8 +21,10 @@ class LiveMatches<T extends Object> extends StatefulWidget {
     required this.read,
     required this.builder,
     this.fullScreen = false,
+    this.loadingKind = LoadingKind.general,
   });
   final bool fullScreen;
+  final LoadingKind loadingKind;
 
   final String groupId;
   final String? matchId;
@@ -36,12 +38,15 @@ class LiveMatches<T extends Object> extends StatefulWidget {
 class _LiveMatchesState<T extends Object> extends State<LiveMatches<T>> {
   T? data;
   bool failed = false;
+  bool disconnected = false;
+  bool reconnecting = false;
   bool foreground = true;
   bool connected = false;
   bool current = true;
   int generation = 0;
+  int channelEpoch = 0;
   Timer? deferred;
-  late final RealtimeChannel channel;
+  RealtimeChannel? channel;
   late final AppLifecycleListener lifecycle;
 
   @override
@@ -51,18 +56,38 @@ class _LiveMatchesState<T extends Object> extends State<LiveMatches<T>> {
       onPause: () => foreground = false,
       onResume: () {
         foreground = true;
-        if (current) refresh();
+        if (current) {
+          if (disconnected) {
+            unawaited(_reconnect());
+          } else {
+            refresh();
+          }
+        }
       },
     );
+    _subscribe();
+    refresh();
+  }
+
+  void _subscribe() {
     final id = widget.matchId;
     final scope = id ?? widget.groupId;
-    channel = db.channel('mobile-matches-$scope-${identityHashCode(this)}');
+    final epoch = ++channelEpoch;
+    final next = db.channel(
+      'mobile-matches-$scope-${identityHashCode(this)}-$epoch',
+    );
     for (final table in [
       'matches',
       'match_registrations',
-      if (id != null) 'match_activity_log',
+      if (id == null) 'match_polls',
+      if (id != null) ...[
+        'match_activity_log',
+        'match_goals',
+        'match_drafts',
+        'match_carpools',
+      ],
     ]) {
-      channel.onPostgresChanges(
+      next.onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: table,
@@ -78,14 +103,47 @@ class _LiveMatchesState<T extends Object> extends State<LiveMatches<T>> {
         callback: (_) => schedule(),
       );
     }
-    channel.subscribe((status, _) {
-      if (!mounted) return;
+    next.subscribe((status, _) {
+      if (!mounted || epoch != channelEpoch) return;
       if (status == RealtimeSubscribeStatus.subscribed) {
-        if (connected || data != null) schedule();
+        final wasDisconnected = disconnected;
+        if (wasDisconnected || reconnecting) {
+          setState(() {
+            disconnected = false;
+            reconnecting = false;
+          });
+        }
+        if (connected || wasDisconnected || data != null) schedule();
         connected = true;
+      } else if (status == RealtimeSubscribeStatus.timedOut ||
+          status == RealtimeSubscribeStatus.channelError) {
+        if (!disconnected || reconnecting) {
+          setState(() {
+            disconnected = true;
+            reconnecting = false;
+          });
+        }
       }
     });
-    refresh();
+    channel = next;
+  }
+
+  Future<void> _reconnect() async {
+    if (!mounted || reconnecting) return;
+    setState(() => reconnecting = true);
+    final old = channel;
+    channel = null;
+    if (old != null) {
+      try {
+        await db.removeChannel(old);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    _subscribe();
+    await refresh();
+    if (mounted && reconnecting) {
+      setState(() => reconnecting = false);
+    }
   }
 
   @override
@@ -133,7 +191,9 @@ class _LiveMatchesState<T extends Object> extends State<LiveMatches<T>> {
   @override
   Widget build(BuildContext context) {
     if (data == null) {
-      final child = failed ? LoadError(refresh) : const LoadingView();
+      final child = failed
+          ? LoadError(refresh)
+          : LoadingView(kind: widget.loadingKind);
       return widget.fullScreen
           ? Scaffold(
               appBar: AppBar(),
@@ -141,14 +201,83 @@ class _LiveMatchesState<T extends Object> extends State<LiveMatches<T>> {
             )
           : child;
     }
-    return widget.builder(data!, refresh);
+    final content = widget.builder(data!, refresh);
+    if (!disconnected) return content;
+    final c = context.c;
+    return Stack(
+      children: [
+        content,
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: 12,
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: Material(
+                color: c.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  side: BorderSide(color: c.warning.withValues(alpha: 0.6)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(LucideIcons.wifiOff, size: 15, color: c.warning),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          reconnecting
+                              ? 'Yeniden bağlanılıyor…'
+                              : 'Canlı bağlantı koptu',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: c.ink,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: c.accent,
+                          minimumSize: const Size(48, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: reconnecting ? null : _reconnect,
+                        child: const Text(
+                          'Yeniden bağlan',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   void dispose() {
     deferred?.cancel();
     lifecycle.dispose();
-    unawaited(db.removeChannel(channel));
+    final active = channel;
+    channel = null;
+    if (active != null) {
+      unawaited(db.removeChannel(active));
+    }
     super.dispose();
   }
 }

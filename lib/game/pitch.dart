@@ -1,6 +1,6 @@
 part of 'game.dart';
 
-class _Pitch extends StatelessWidget {
+class _Pitch extends StatefulWidget {
   const _Pitch(
     this.match,
     this.players,
@@ -17,154 +17,276 @@ class _Pitch extends StatelessWidget {
   final void Function(String, Slot) drag;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final w = box.maxWidth;
-      final h = math.max(w * 1.44, slots.length > 18 ? 840.0 : 570.0);
-      final width = w * .245;
-      const height = 52.0;
-      return SizedBox(
-        height: h,
-        width: w,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: CustomPaint(
-            painter: const _Turf(),
-            child: Stack(
-              children: [
-                for (final p in players)
-                  if (slots[p.id] case final Slot slot)
-                    Builder(
-                      key: ValueKey(p.id),
-                      builder: (context) {
-                        final color = _color(
-                          match['team_${slot.team.toLowerCase()}_color'],
-                        );
-                        final parts = p.name.trim().split(RegExp(r'\s+'));
-                        final name = parts.length > 1
-                            ? '${parts.first} ${parts.last.characters.first}.'
-                            : parts.first;
-                        final label = p.number?.toString() ?? p.position;
-                        final active = p.id == selected;
-                        return Positioned(
-                          left: (w * slot.x / 100 - width / 2).clamp(
-                            0.0,
-                            w - width,
-                          ),
-                          top: (h * slot.y / 100 - height / 2).clamp(
-                            0.0,
-                            h - height,
-                          ),
-                          width: width,
-                          height: height,
-                          child: Semantics(
-                            label:
-                                '${p.name}, ${_team(match, slot.team)}, ${p.position}',
-                            selected: active,
-                            button: select != null,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: select == null
-                                  ? null
-                                  : () => select!(p.id),
-                              onLongPressMoveUpdate: select == null
-                                  ? null
-                                  : (details) {
-                                      final field =
-                                          context.findRenderObject()!.parent
-                                              as RenderBox;
-                                      final offset = field.globalToLocal(
-                                        details.globalPosition,
-                                      );
-                                      drag(p.id, (
-                                        team: slot.team,
-                                        x: (offset.dx / w * 100).clamp(
-                                          12.5,
-                                          87.5,
-                                        ),
-                                        y: (offset.dy / h * 100).clamp(
-                                          6.0,
-                                          94.0,
-                                        ),
-                                      ));
-                                    },
-                              child: ExcludeSemantics(
-                                child: Column(
-                                  children: [
-                                    Container(
-                                      width: 32,
-                                      height: 32,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: color,
-                                        border: Border.all(
-                                          color: active
-                                              ? const Color(0xffb8f838)
-                                              : Colors.white54,
-                                          width: active ? 3 : 1,
-                                        ),
-                                      ),
-                                      child: Center(
-                                        child: FittedBox(
-                                          child: Text(
-                                            label,
-                                            style: TextStyle(
-                                              fontSize: p.number == null
-                                                  ? 11
-                                                  : 15,
-                                              fontWeight: FontWeight.w700,
-                                              color: _contrast(color),
-                                            ),
+  State<_Pitch> createState() => _PitchState();
+}
+
+class _PitchState extends State<_Pitch> {
+  String? _draggingId;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final w = box.maxWidth;
+        final h = math.max(w * 1.44, widget.slots.length > 18 ? 840.0 : 570.0);
+        final width = w * .245;
+        const height = 56.0;
+        return SizedBox(
+          height: h,
+          width: w,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: CustomPaint(
+              painter: const _Turf(),
+              child: Stack(
+                children: [
+                  for (final p in widget.players)
+                    if (widget.slots[p.id] case final Slot slot)
+                      Builder(
+                        key: ValueKey(p.id),
+                        builder: (context) {
+                          final color = _color(
+                            widget.match['team_${slot.team.toLowerCase()}_color']
+                                as String?,
+                          );
+                          final darkKit = needsKitRing(color, true);
+                          final parts = p.name.trim().split(RegExp(r'\s+'));
+                          final name = parts.length > 1
+                              ? '${parts.first} ${parts.last.characters.first}.'
+                              : parts.first;
+                          final label = p.number?.toString() ?? p.position;
+                          final active = p.id == widget.selected;
+                          final dragging = p.id == _draggingId;
+                          final swapTarget =
+                              widget.selected != null &&
+                              widget.selected != p.id &&
+                              widget.select != null &&
+                              _draggingId == null;
+                          final borderColor = active || dragging
+                              ? const Color(0xffb8f838)
+                              : p.keeper
+                              ? const Color(0xff56b4e9)
+                              : darkKit
+                              ? const Color(0xffa4b5ac)
+                              : Colors.white54;
+                          final borderWidth = active || dragging
+                              ? 2.8
+                              : p.keeper
+                              ? 2.2
+                              : darkKit
+                              ? 1.5
+                              : 1.0;
+                          final scale = reduceMotion
+                              ? 1.0
+                              : dragging
+                              ? 1.14
+                              : active
+                              ? 1.06
+                              : 1.0;
+
+                          return Positioned(
+                            left: (w * slot.x / 100 - width / 2).clamp(
+                              0.0,
+                              w - width,
+                            ),
+                            top: (h * slot.y / 100 - height / 2).clamp(
+                              0.0,
+                              h - height,
+                            ),
+                            width: width,
+                            height: height,
+                            child: Semantics(
+                              label:
+                                  '${p.name}, ${_team(widget.match, slot.team)}, ${p.position}',
+                              selected: active,
+                              button: widget.select != null,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: widget.select == null
+                                    ? null
+                                    : () {
+                                        unawaited(
+                                          HapticFeedback.selectionClick(),
+                                        );
+                                        widget.select!(p.id);
+                                      },
+                                onLongPressStart: widget.select == null
+                                    ? null
+                                    : (_) {
+                                        unawaited(
+                                          HapticFeedback.mediumImpact(),
+                                        );
+                                        setState(() => _draggingId = p.id);
+                                      },
+                                onLongPressMoveUpdate: widget.select == null
+                                    ? null
+                                    : (details) {
+                                        final parent = context
+                                            .findRenderObject()
+                                            ?.parent;
+                                        if (parent is! RenderBox) return;
+                                        final offset = parent.globalToLocal(
+                                          details.globalPosition,
+                                        );
+                                        widget.drag(p.id, (
+                                          team: slot.team,
+                                          x: (offset.dx / w * 100).clamp(
+                                            12.5,
+                                            87.5,
                                           ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 1),
-                                    Expanded(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 4,
-                                            vertical: 1,
+                                          y: (offset.dy / h * 100).clamp(
+                                            7.0,
+                                            93.0,
                                           ),
+                                        ));
+                                      },
+                                onLongPressEnd: widget.select == null
+                                    ? null
+                                    : (_) {
+                                        if (_draggingId == p.id) {
+                                          setState(() => _draggingId = null);
+                                        }
+                                      },
+                                onLongPressCancel: () {
+                                  if (_draggingId == p.id) {
+                                    setState(() => _draggingId = null);
+                                  }
+                                },
+                                child: ExcludeSemantics(
+                                  child: AnimatedScale(
+                                    scale: scale,
+                                    duration: const Duration(milliseconds: 160),
+                                    curve: const Cubic(0.23, 1, 0.32, 1),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        AnimatedContainer(
+                                          duration: const Duration(
+                                            milliseconds: 160,
+                                          ),
+                                          curve: const Cubic(0.23, 1, 0.32, 1),
+                                          width: 33,
+                                          height: 33,
                                           decoration: BoxDecoration(
-                                            color: active
-                                                ? const Color(0xffb8f838)
-                                                : const Color(0xe00b0f0d),
-                                            borderRadius: BorderRadius.circular(
-                                              4,
+                                            shape: BoxShape.circle,
+                                            color: color,
+                                            border: Border.all(
+                                              color: swapTarget
+                                                  ? const Color(0xffb8f838)
+                                                        .withValues(alpha: 0.65)
+                                                  : borderColor,
+                                              width: swapTarget
+                                                  ? 1.8
+                                                  : borderWidth,
                                             ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black.withValues(
+                                                  alpha: dragging ? 0.56 : 0.38,
+                                                ),
+                                                blurRadius: dragging ? 12 : 5,
+                                                offset: Offset(
+                                                  0,
+                                                  dragging ? 5 : 2,
+                                                ),
+                                              ),
+                                              if (active || dragging)
+                                                BoxShadow(
+                                                  color: const Color(0xffb8f838)
+                                                      .withValues(alpha: 0.34),
+                                                  blurRadius: dragging ? 10 : 7,
+                                                  spreadRadius: 1.5,
+                                                ),
+                                            ],
                                           ),
-                                          child: Text(
-                                            name,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                              height: 1.2,
-                                              color: active
-                                                  ? Colors.black
-                                                  : Colors.white,
+                                          child: Center(
+                                            child: FittedBox(
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 3,
+                                                    ),
+                                                child: Text(
+                                                  label,
+                                                  style: TextStyle(
+                                                    fontSize: p.number == null
+                                                        ? 11
+                                                        : 15,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: _contrast(color),
+                                                    fontFeatures: const [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
+                                        const SizedBox(height: 3),
+                                        Expanded(
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 5,
+                                                    vertical: 1.5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: active || dragging
+                                                    ? const Color(0xffb8f838)
+                                                    : const Color(0xe60b0f0d),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                                border:
+                                                    p.keeper &&
+                                                        !active &&
+                                                        !dragging
+                                                    ? Border.all(
+                                                        color:
+                                                            const Color(
+                                                              0xff56b4e9,
+                                                            ).withValues(
+                                                              alpha: 0.65,
+                                                            ),
+                                                        width: 0.8,
+                                                      )
+                                                    : null,
+                                              ),
+                                              child: Text(
+                                                name,
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  height: 1.15,
+                                                  color: active || dragging
+                                                      ? const Color(0xff0b0f0d)
+                                                      : Colors.white,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-              ],
+                          );
+                        },
+                      ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 }
 
 class _Turf extends CustomPainter {
@@ -172,7 +294,17 @@ class _Turf extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
-    canvas.drawColor(const Color(0xff123d2b), BlendMode.srcOver);
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment.center,
+          radius: 0.92,
+          colors: [Color(0xff154632), Color(0xff123d2b), Color(0xff0f3223)],
+          stops: [0.0, 0.55, 1.0],
+        ).createShader(rect),
+    );
     for (int i = 0; i < 12; i += 2) {
       canvas.drawRect(
         Rect.fromLTWH(0, i * h / 12, w, h / 12),
@@ -180,7 +312,7 @@ class _Turf extends CustomPainter {
       );
     }
     final chalk = Paint()
-      ..color = const Color(0x60e8f5ed)
+      ..color = const Color(0x6be8f5ed)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
     final dot = Paint()..color = chalk.color;
@@ -188,7 +320,7 @@ class _Turf extends CustomPainter {
     canvas.drawLine(Offset(8, h / 2), Offset(w - 8, h / 2), chalk);
     canvas.drawCircle(mid, w * .145, chalk);
     canvas.drawCircle(mid, 2.5, dot);
-    canvas.drawRect((Offset.zero & size).deflate(8), chalk);
+    canvas.drawRect(rect.deflate(8), chalk);
     for (int i = 0; i < 2; i++) {
       canvas.save();
       if (i == 1) {

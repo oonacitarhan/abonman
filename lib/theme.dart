@@ -1,5 +1,35 @@
 import 'package:material_ui/material_ui.dart';
 
+/// Unified kit palette shared across group defaults, match editor, teams, and pitch.
+const Map<String, String> kitColors = {
+  '#F2F6F3': 'Beyaz',
+  '#1C2420': 'Siyah',
+  '#DC2626': 'Kırmızı',
+  '#2563EB': 'Mavi',
+  '#1E8E4E': 'Yeşil',
+  '#FACC15': 'Sarı',
+  '#EA580C': 'Turuncu',
+  '#991B1B': 'Bordo',
+};
+
+/// Safely parses a `#RRGGBB` kit color hex string without throwing.
+Color parseKitColor(String? hex, {Color fallback = const Color(0xff121916)}) {
+  if (hex == null) return fallback;
+  final clean = hex.trim().replaceFirst('#', '');
+  if (clean.length != 6) return fallback;
+  final parsed = int.tryParse('ff$clean', radix: 16);
+  return parsed == null ? fallback : Color(parsed);
+}
+
+/// Returns high-contrast foreground ink (`#0B0F0D` or `#F2F6F3`) for a kit color.
+Color kitInk(Color bg) => bg.computeLuminance() > 0.179
+    ? const Color(0xff0b0f0d)
+    : const Color(0xfff2f6f3);
+
+/// Returns true when a kit swatch/token needs a contrasting outer ring against its surface.
+bool needsKitRing(Color bg, bool dark) =>
+    dark ? bg.computeLuminance() < 0.06 : bg.computeLuminance() > 0.85;
+
 class Palette {
   const Palette(this.dark);
   final bool dark;
@@ -13,10 +43,11 @@ class Palette {
   Color get secondary => Color(dark ? 0xffa4b5ac : 0xff44574c);
   Color get muted => Color(dark ? 0xff82968b : 0xff56695c);
   Color get accent => Color(dark ? 0xffb8f838 : 0xff1e6b38);
+  Color get accentHover => Color(dark ? 0xffc7fa5e : 0xff17572d);
   Color get onAccent => Color(dark ? 0xff0b0f0d : 0xfff6faf7);
   Color get warning => Color(dark ? 0xfff5a623 : 0xff945600);
-  Color get danger => Color(dark ? 0xfff56666 : 0xffc82828);
-  Color get success => Color(dark ? 0xff34d399 : 0xff157a4b);
+  Color get danger => Color(dark ? 0xfff56666 : 0xffb92222);
+  Color get success => Color(dark ? 0xff34d399 : 0xff116b41);
   Color get info => Color(dark ? 0xff56b4e9 : 0xff0e6b9e);
   Color tint(Color color) => color.withValues(alpha: dark ? .12 : .1);
 }
@@ -92,7 +123,24 @@ ThemeData abonmanTheme(Brightness brightness) {
         fontFamily: 'Barlow',
         fontSize: 14,
         color: c.secondary,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
+    ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: c.accent,
+      selectionColor: c.accent.withValues(alpha: c.dark ? 0.28 : 0.22),
+      selectionHandleColor: c.accent,
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.dragged)) {
+          return c.secondary.withValues(alpha: 0.65);
+        }
+        return c.strong;
+      }),
+      radius: const Radius.circular(999),
+      thickness: const WidgetStatePropertyAll(6),
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: c.ground,
@@ -117,17 +165,32 @@ ThemeData abonmanTheme(Brightness brightness) {
       minTileHeight: 56,
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        foregroundColor: c.onAccent,
-        minimumSize: const Size(48, 50),
-        shape: shape,
-        textStyle: label,
-      ),
+      style:
+          FilledButton.styleFrom(
+            backgroundColor: c.accent,
+            foregroundColor: c.onAccent,
+            disabledBackgroundColor: c.field,
+            disabledForegroundColor: c.muted,
+            minimumSize: const Size(48, 50),
+            shape: shape,
+            textStyle: label,
+          ).copyWith(
+            backgroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.disabled)) return c.field;
+              if (states.contains(WidgetState.hovered)) return c.accentHover;
+              return c.accent;
+            }),
+            foregroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.disabled)) return c.muted;
+              return c.onAccent;
+            }),
+          ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 50),
         foregroundColor: c.ink,
+        disabledForegroundColor: c.muted,
         side: BorderSide(color: c.strong),
         shape: shape,
         textStyle: label,
@@ -135,7 +198,9 @@ ThemeData abonmanTheme(Brightness brightness) {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        minimumSize: const Size(44, 48),
+        foregroundColor: c.ink,
+        disabledForegroundColor: c.muted,
+        minimumSize: const Size(48, 48),
         shape: shape,
         textStyle: label,
       ),
@@ -153,13 +218,21 @@ ThemeData abonmanTheme(Brightness brightness) {
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: c.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      titleTextStyle: label.copyWith(
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        color: c.ink,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: c.line),
+      ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: c.surface,
       dragHandleColor: c.strong,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
       ),
     ),
     snackBarTheme: SnackBarThemeData(

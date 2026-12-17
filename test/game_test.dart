@@ -13,14 +13,14 @@ import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 import 'screenshots.dart';
 
 List<Footballer> players(int count) => List.generate(count, (i) {
-  final stars = (i % 5 + 1).toDouble();
+  final rating = (i % 10 + 1).toDouble();
   return Footballer(
     '$i',
     'member$i',
     'Oyuncu $i',
     i < 2 ? 'KL' : ['DEF', 'ORT', 'FOR'][i % 3],
-    stars,
-    List.filled(skills.length, stars),
+    rating,
+    List.filled(skills.length, rating),
   );
 });
 void main() {
@@ -58,7 +58,7 @@ void main() {
     expect(evaluate([squad[0], ...a], [squad[1], ...b]), evaluate(a, b));
     final keeper = Footballer.fromCard(
       {'id': 'k', 'member_id': 'g', 'slot_type': 'gk'},
-      {'primary_position': 'ORT', 'avg_rating': 5, 'overall': 4, 'pace': 4},
+      {'primary_position': 'ORT', 'avg_rating': 9, 'overall': 8, 'pace': 8},
       'Cem',
     );
     expect(keeper.recentAverage, isNull);
@@ -88,17 +88,17 @@ void main() {
           'm$i',
           'Oyuncu $i',
           'ORT',
-          3,
-          List.filled(skills.length, 3.0),
-          recentAverage: i < 2 ? 5 : 2,
+          6,
+          List.filled(skills.length, 6.0),
+          recentAverage: i < 2 ? 9 : 3,
         ),
       );
       final uneven = evaluate(squad.take(3).toList(), squad.skip(3).toList());
-      expect(uneven.cost, closeTo(84 * .4 * 2, .001));
+      expect(uneven.cost, closeTo(42 * .4 * 4, .001));
       expect(uneven.fairness, lessThan(100));
       final draw = draws(squad).first;
       for (final team in [draw.a, draw.b]) {
-        expect(team.where((p) => p.recentAverage == 5), hasLength(1));
+        expect(team.where((p) => p.recentAverage == 9), hasLength(1));
       }
       expect(evaluate(draw.a, draw.b).fairness, 100);
     },
@@ -111,13 +111,13 @@ void main() {
       id,
       'DEF',
       overall,
-      List.filled(skills.length, 3.0),
+      List.filled(skills.length, 6.0),
       recentAverage: form,
     );
-    final unknown = make('a', 4);
-    expect(evaluate([unknown], [make('b', 4, 4)]).fairness, 100);
-    expect(evaluate([unknown], [make('b', 3)]).cost, 84 + 28);
-    expect(evaluate([make('a', 4, 2)], [make('b', 2, 4)]).cost, (84 + 28) * 2);
+    final unknown = make('a', 8);
+    expect(evaluate([unknown], [make('b', 8, 8)]).fairness, 100);
+    expect(evaluate([unknown], [make('b', 7)]).cost, 42 + 14);
+    expect(evaluate([make('a', 8, 4)], [make('b', 4, 8)]).cost, (42 + 14) * 4);
   });
   test(
     'slot takes precedence over profile and missing cards have zero stars',
@@ -129,7 +129,7 @@ void main() {
       );
       expect(keeper.keeper, isTrue);
       expect(keeper.stars, isEmpty);
-      expect(formation([keeper], 'B')['r']!.y, 92);
+      expect(formation([keeper], 'B')['r']!.y, 90);
     },
   );
 
@@ -175,7 +175,7 @@ void main() {
           case 'rpc_get_field_cards':
             response = [
               for (final row in roster)
-                {'member_id': row['member_id'], 'overall': 3},
+                {'member_id': row['member_id'], 'overall': 6},
             ];
           case 'rpc_get_roster_form':
             formRequest = request;
@@ -187,6 +187,9 @@ void main() {
               'is_revealed': false,
               'players': [],
             };
+          case 'rpc_complete_match':
+            sent = jsonDecode(request.body);
+            response = {'id': 'match', 'status': 'completed'};
           case 'rpc_save_match_totals':
           case 'rpc_submit_match_ratings':
           case 'rpc_save_match_teams':
@@ -253,7 +256,7 @@ void main() {
     final slots = (sent!['p_assignments'] as List).cast<Json>();
     expect(slots, hasLength(14));
     expect(slots.first['team'], 'B');
-    expect(slots.first['pitchY'], 92);
+    expect(slots.first['pitchY'], 90);
     expect(slots[1]['team'], 'A');
   });
 
@@ -262,8 +265,8 @@ void main() {
     (tester) async {
       formRequest = null;
       formRows = [
-        {'member_id': 'm2', 'avg_rating': 4.75},
-        {'member_id': 'm4', 'avg_rating': 4.75},
+        {'member_id': 'm2', 'avg_rating': 9.5},
+        {'member_id': 'm4', 'avg_rating': 9.5},
       ];
       addTearDown(() => formRows = []);
       await render(
@@ -276,7 +279,7 @@ void main() {
         'member_id,avg_rating',
       );
       expect(formRequest!.url.queryParameters['member_id'], contains('m13'));
-      expect(find.textContaining('Form 4,75'), findsNWidgets(2));
+      expect(find.textContaining('Form 9,50'), findsNWidgets(2));
       expect(find.text('Denge %82'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('r2')));
       await tester.pumpAndSettle();
@@ -380,9 +383,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Oyuncu 3'), findsOneWidget);
         for (final skill in skills.values) {
-          final star = find.bySemanticsLabel('$skill 3 yıldız');
-          await tester.ensureVisible(star);
-          await tester.tap(star);
+          final cell = find.bySemanticsLabel(
+            RegExp('^${RegExp.escape(skill)}: 7 / 10(?:\\n7)?\$'),
+          );
+          await tester.ensureVisible(cell);
+          await tester.tap(cell);
           await tester.pump();
         }
         await tester.tap(find.text('Gözden geçir'));
@@ -397,7 +402,9 @@ void main() {
       } else {
         expect(submitted.single['target_member_id'], 'm3');
         expect(submitted.single['is_mvp_vote'], false);
-        expect(submitted.single['attributes'], hasLength(5));
+        expect(submitted.single['attributes'], {
+          for (final key in skills.keys) key: 7,
+        });
       }
       await tester.pumpWidget(const SizedBox());
     });
@@ -423,10 +430,9 @@ void main() {
     expect(sent, isNull);
     await tester.tap(find.text('Maçı tamamla'));
     await tester.pumpAndSettle();
-    expect(sent!['score_a'], 1);
-    expect(sent!['score_b'], 0);
-    expect(sent!['status'], 'completed');
-    expect(DateTime.parse(sent!['voting_closes_at']).isUtc, isTrue);
+    expect(sent!['p_match_id'], 'match');
+    expect(sent!['p_score_a'], 1);
+    expect(sent!['p_score_b'], 0);
   });
 
   testWidgets(
@@ -454,9 +460,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Oyuncu 2'), findsOneWidget);
       for (final skill in skills.values) {
-        final star = find.bySemanticsLabel('$skill 4 yıldız');
-        await tester.ensureVisible(star);
-        await tester.tap(star);
+        final cell = find.bySemanticsLabel(
+          RegExp('^${RegExp.escape(skill)}: 8 / 10(?:\\n8)?\$'),
+        );
+        await tester.ensureVisible(cell);
+        await tester.tap(cell);
         await tester.pump();
       }
       await tester.pumpAndSettle();
@@ -471,7 +479,7 @@ void main() {
       expect(ratings.single['target_member_id'], 'm2');
       expect(ratings.single['is_mvp_vote'], isTrue);
       expect(ratings.single['attributes'], {
-        for (final key in skills.keys) key: 4,
+        for (final key in skills.keys) key: 8,
       });
       await tester.pumpWidget(const SizedBox());
     },

@@ -191,12 +191,22 @@ void main() {
       expect(find.byType(RosterPage), findsOneWidget);
       expect(rosterRequests, ['a', 'b']);
       expect(prefs.getString('group.me'), 'b');
-      await tap('Pazar Sabahı');
+      await tap('Profil');
+      await tester.scrollUntilVisible(
+        find.text('Gruptan ayrıl'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tap('Gruptan ayrıl');
       await tap('Gruptan ayrıl');
-      expect(find.text('Salı Akşamı'), findsOneWidget);
+      expect(find.text('Salı Akşamı'), findsWidgets);
       expect(prefs.getString('group.me'), 'a');
-      await tap('Salı Akşamı');
+      await tap('Profil');
+      await tester.scrollUntilVisible(
+        find.text('Grubu sil'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tap('Grubu sil');
       await tester.enterText(find.byType(TextField), 'Salı Akşamı');
       await tester.pumpAndSettle();

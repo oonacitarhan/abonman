@@ -1,7 +1,6 @@
 import 'package:abonman/auth.dart';
 import 'package:abonman/core.dart';
 import 'package:abonman/main.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 
 void setViewport(WidgetTester tester, Size size) {
@@ -86,7 +85,7 @@ void main() {
       );
       expect(
         find.byType(TabStrip),
-        kIsWeb && width >= 900 ? findsNothing : findsOneWidget,
+        width >= 900 ? findsNothing : findsOneWidget,
       );
       for (final (name, _) in TabStrip.tabs) {
         expect(find.text(name), findsWidgets);

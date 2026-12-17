@@ -305,7 +305,16 @@ void main() {
     expect(find.text('1–99 arasında bir numara seç.'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField), '9');
     await tap('Fotoğraf ekle');
-    expect(find.text('Galeriden seç'), findsOneWidget);
+    expect(find.text('Fotoğraf seç'), findsOneWidget);
+    // ActionButton keeps a progress indicator running while the source sheet is up.
+    await tester.tap(find.text('Fotoğraf seç'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Fotoğraf kaynağı'), findsOneWidget);
+    expect(find.text('Galeri'), findsOneWidget);
+    expect(find.text('Kamera'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Ana mevki · Forvet'), findsOneWidget);

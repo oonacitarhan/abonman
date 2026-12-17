@@ -103,7 +103,10 @@ void main() {
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), 'Deniz Kaya');
       await tester.enterText(fields.at(1), 'deniz');
-      await tester.enterText(fields.last, 'fixture');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Şifre'),
+        'fixture',
+      );
       final submit = find.text('Hesap oluştur').last;
       await tester.ensureVisible(submit);
       await tester.pumpAndSettle();
@@ -129,7 +132,15 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tap('Fotoğraf ekle');
-      expect(find.text('Galeriden seç'), findsOneWidget);
+      expect(find.text('Fotoğraf seç'), findsOneWidget);
+      // ActionButton keeps a progress indicator running while the source sheet is up.
+      await tester.tap(find.text('Fotoğraf seç'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Galeri'), findsOneWidget);
+      expect(find.text('Kamera'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tap('Forvet');

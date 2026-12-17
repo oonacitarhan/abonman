@@ -12,7 +12,9 @@ const roles = {'owner': 'Kurucu', 'admin': 'Yönetici', 'member': 'Oyuncu'};
 const attributes = skills;
 
 final _tr = NumberFormat('0.##', 'tr_TR');
+final _trFixed2 = NumberFormat('0.00', 'tr_TR');
 String rating(num? value) => value == null ? '—' : _tr.format(value);
+String ratingFixed(num? value) => value == null ? '—' : _trFixed2.format(value);
 
 extension Features on Club {
   bool enabled(String feature) =>
@@ -38,6 +40,13 @@ extension PlayerFields on Json {
     else if (this['role'] != 'member' && roles[this['role']] != null)
       roles[this['role']],
   ].join('  ·  ');
+  String get rosterSubtitle => [
+    if (this['shirt_number'] != null) '#${this['shirt_number']}',
+    positionsPlayed.map((code) => positions[code]).join(' / '),
+  ].join(' · ');
+  String? get rolePill => this['is_guest'] == true
+      ? 'Misafir'
+      : (this['role'] != 'member' ? roles[this['role']] : null);
 }
 
 // Search tolerates keyboards without Turkish diacritics.
@@ -188,6 +197,38 @@ Future<List<Json>> history(
       .order('kickoff_at', ascending: false)
       .order('id')
       .range(offset, offset + historyBatch - 1);
+}
+
+Future<Json?> fetchPlayerBadges(String groupId, String memberId) async {
+  try {
+    final data = await db.rpc(
+      'rpc_get_player_badges',
+      params: {'p_group_id': groupId, 'p_member_id': memberId},
+    );
+    return data is Map ? Map<String, dynamic>.from(data) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<Json?> fetchPlayerRivalries(
+  String groupId,
+  String memberId,
+  String? seasonId,
+) async {
+  try {
+    final data = await db.rpc(
+      'rpc_get_player_rivalries',
+      params: {
+        'p_group_id': groupId,
+        'p_member_id': memberId,
+        'p_season_id': seasonId,
+      },
+    );
+    return data is Map ? Map<String, dynamic>.from(data) : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 String? outcome(Json match) {

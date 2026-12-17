@@ -5,8 +5,9 @@ import 'people/people.dart';
 import 'settings.dart';
 
 class AuthPage extends StatefulWidget {
-  const AuthPage({super.key, this.invite = ''});
+  const AuthPage({super.key, this.invite = '', this.onConsumeInvite});
   final String invite;
+  final VoidCallback? onConsumeInvite;
   @override
   State<AuthPage> createState() => _AuthPageState();
 }
@@ -21,6 +22,7 @@ class _AuthPageState extends State<AuthPage> {
       email = TextEditingController(),
       group = TextEditingController();
   late final code = TextEditingController(text: widget.invite);
+
   @override
   void dispose() {
     for (final t in [identifier, password, name, email, group, code]) {
@@ -36,7 +38,10 @@ class _AuthPageState extends State<AuthPage> {
       error = null;
       submitting = true;
     });
-    final id = identifier.text.trim().toLowerCase();
+    final id = identifier.text
+        .trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .toLowerCase();
     final secret = password.text;
     try {
       if (register && name.text.trim().length < 2) {
@@ -45,7 +50,10 @@ class _AuthPageState extends State<AuthPage> {
       if (id.isEmpty && (!register || email.text.trim().isEmpty)) {
         throw const FormatException('Kullanıcı adı veya e-posta adresini gir.');
       }
-      if (secret.isEmpty || (register && secret.length < 6)) {
+      if (secret.isEmpty) {
+        throw const FormatException('Şifreni gir.');
+      }
+      if (register && secret.length < 6) {
         throw const FormatException('Şifren en az 6 karakter olmalı.');
       }
       if (register && create && group.text.trim().length < 2) {
@@ -70,6 +78,7 @@ class _AuthPageState extends State<AuthPage> {
           },
         );
         final session = response.data['session'];
+        if (register) widget.onConsumeInvite?.call();
         await db.auth.setSession(
           session['refresh_token'],
           accessToken: session['access_token'],
@@ -83,6 +92,22 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
+  Future<void> _openPasswordReset() async {
+    final initial = identifier.text.trim().contains('@')
+        ? identifier.text.trim()
+        : '';
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (_) => _PasswordResetDialog(initialEmail: initial),
+    );
+    if (sent == true && mounted) {
+      toast(
+        context,
+        'E-posta adresin kayıtlıysa şifre sıfırlama bağlantısı gönderildi.',
+      );
+    }
+  }
+
   Widget field(
     TextEditingController controller,
     String label, {
@@ -91,6 +116,7 @@ class _AuthPageState extends State<AuthPage> {
     TextInputType? keyboard,
     TextCapitalization caps = TextCapitalization.none,
     Widget? suffix,
+    bool isDone = false,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
     child: TextField(
@@ -101,12 +127,8 @@ class _AuthPageState extends State<AuthPage> {
       keyboardType: keyboard,
       autofillHints: fill == null ? null : [fill],
       obscureText: controller == password && hide,
-      onSubmitted: controller == password && !submitting
-          ? (_) => submit()
-          : null,
-      textInputAction: controller == password
-          ? TextInputAction.done
-          : TextInputAction.next,
+      onSubmitted: isDone && !submitting ? (_) => submit() : null,
+      textInputAction: isDone ? TextInputAction.done : TextInputAction.next,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
@@ -114,9 +136,11 @@ class _AuthPageState extends State<AuthPage> {
       ),
     ),
   );
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final pendingInvite = !register && inviteCode(code.text).isNotEmpty;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -160,6 +184,36 @@ class _AuthPageState extends State<AuthPage> {
                       style: TextStyle(color: c.secondary),
                     ),
                     const SizedBox(height: 24),
+                    if (pendingInvite)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 16),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.tint(c.accent),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: c.accent.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(LucideIcons.ticket, size: 18, color: c.accent),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'Davet kodun hazır, giriş yapınca katılabilirsin.',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     if (register)
                       field(
                         name,
@@ -169,31 +223,73 @@ class _AuthPageState extends State<AuthPage> {
                       ),
                     field(
                       identifier,
-                      register ? 'Kullanıcı adı' : 'Kullanıcı adı veya e-posta',
+                      register
+                          ? 'Kullanıcı adı (biri yeterli)'
+                          : 'Kullanıcı adı veya e-posta',
+                      hint: register ? '@kullaniciadi' : null,
                       fill: register
                           ? AutofillHints.newUsername
                           : AutofillHints.username,
                       keyboard: TextInputType.emailAddress,
                     ),
-                    if (register) ...[
+                    if (register)
                       field(
                         email,
-                        'E-posta',
+                        'E-posta (biri yeterli)',
+                        hint: 'ad@ornek.com',
                         fill: AutofillHints.email,
                         keyboard: TextInputType.emailAddress,
                       ),
+                    field(
+                      password,
+                      'Şifre',
+                      hint: register ? 'En az 6 karakter' : null,
+                      fill: register
+                          ? AutofillHints.newPassword
+                          : AutofillHints.password,
+                      isDone: !register,
+                      suffix: IconButton(
+                        tooltip: hide ? 'Şifreyi göster' : 'Şifreyi gizle',
+                        icon: Icon(
+                          hide ? LucideIcons.eye : LucideIcons.eyeOff,
+                          size: 20,
+                        ),
+                        onPressed: () => setState(() => hide = !hide),
+                      ),
+                    ),
+                    if (!register)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: c.secondary,
+                            minimumSize: const Size(48, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            textStyle: const TextStyle(
+                              fontFamily: 'Barlow',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          onPressed: submitting ? null : _openPasswordReset,
+                          child: const Text('Şifremi unuttum'),
+                        ),
+                      ),
+                    if (register) ...[
                       if (create)
                         field(
                           group,
                           'Yeni grubun adı',
                           caps: TextCapitalization.words,
+                          isDone: true,
                         )
                       else
                         field(
                           code,
-                          'Davet kodu (isteğe bağlı)',
+                          'Davet kodu veya bağlantısı (isteğe bağlı)',
                           hint: 'Yoksa boş bırak, sonra katılırsın',
                           caps: TextCapitalization.characters,
+                          isDone: true,
                         ),
                       TextButton(
                         onPressed: () => setState(() {
@@ -208,22 +304,6 @@ class _AuthPageState extends State<AuthPage> {
                       ),
                       const SizedBox(height: 8),
                     ],
-                    field(
-                      password,
-                      'Şifre',
-                      hint: register ? 'En az 6 karakter' : null,
-                      fill: register
-                          ? AutofillHints.newPassword
-                          : AutofillHints.password,
-                      suffix: IconButton(
-                        tooltip: hide ? 'Şifreyi göster' : 'Şifreyi gizle',
-                        icon: Icon(
-                          hide ? LucideIcons.eye : LucideIcons.eyeOff,
-                          size: 20,
-                        ),
-                        onPressed: () => setState(() => hide = !hide),
-                      ),
-                    ),
                     if (error != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 16),
@@ -238,6 +318,7 @@ class _AuthPageState extends State<AuthPage> {
                     const SizedBox(height: 6),
                     ActionButton(
                       register ? 'Hesap oluştur' : 'Giriş yap',
+                      loading: submitting,
                       onPressed: submitting ? null : submit,
                     ),
                     const SizedBox(height: 6),
@@ -285,6 +366,110 @@ class _AuthPageState extends State<AuthPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PasswordResetDialog extends StatefulWidget {
+  const _PasswordResetDialog({this.initialEmail = ''});
+  final String initialEmail;
+
+  @override
+  State<_PasswordResetDialog> createState() => _PasswordResetDialogState();
+}
+
+class _PasswordResetDialogState extends State<_PasswordResetDialog> {
+  late final _email = TextEditingController(text: widget.initialEmail);
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    if (_sending) return;
+    final mail = _email.text.trim().toLowerCase();
+    if (!mail.contains('@') || !mail.contains('.')) {
+      setState(() => _error = 'Geçerli bir e-posta adresi gir.');
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await db.auth.resetPasswordForEmail(
+        mail,
+        redirectTo: appUrl.startsWith('http') ? appUrl : null,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = errorText(e);
+          _sending = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Şifre sıfırlama'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'E-posta adresinle kayıt olduysan sıfırlama bağlantısı gönderelim.',
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _email,
+            autofocus: true,
+            autocorrect: false,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _send(),
+            decoration: InputDecoration(
+              labelText: 'E-posta adresi',
+              hintText: 'ad@ornek.com',
+              errorText: _error,
+              errorMaxLines: 3,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Yalnızca kullanıcı adıyla kayıt olduysan şifre sıfırlama e-postası gönderilemez; grup kurucundan veya yöneticinden destek al.',
+            style: TextStyle(fontSize: 13, color: c.secondary),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: c.secondary),
+          onPressed: _sending ? null : () => Navigator.pop(context, false),
+          child: const Text('Vazgeç'),
+        ),
+        FilledButton(
+          onPressed: _sending ? null : _send,
+          child: _sending
+              ? SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    color: c.onAccent,
+                    strokeWidth: 2,
+                  ),
+                )
+              : const Text('Bağlantı gönder'),
+        ),
+      ],
     );
   }
 }

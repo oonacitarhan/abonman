@@ -1,4 +1,5 @@
 import 'package:abonman/core.dart';
+import 'package:abonman/locker/locker.dart';
 
 import 'data.dart';
 import 'player.dart';
@@ -15,13 +16,24 @@ class _StatsPageState extends State<StatsPage> {
   String period = activePeriod;
   TableKind table = TableKind.results;
   String? metric;
-  bool mine = false, minimumThree = false;
+  bool mine = false, minimumThree = false, searchOpen = false;
   final search = TextEditingController();
 
   @override
   void dispose() {
     search.dispose();
     super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      if (searchOpen) {
+        search.clear();
+        searchOpen = false;
+      } else {
+        searchOpen = true;
+      }
+    });
   }
 
   @override
@@ -43,6 +55,7 @@ class _StatsPageState extends State<StatsPage> {
     return GroupData<Standings>(
       load: (id) => standings(id, period),
       period: period,
+      loadingKind: LoadingKind.stats,
       builder: (data, refresh) {
         final players = data.players
             .where((p) => p['matches_played'] > 0)
@@ -61,6 +74,19 @@ class _StatsPageState extends State<StatsPage> {
           assists: assists,
         );
         void select(String next) => setState(() => period = next);
+        final showFilterChip =
+            duo || (data.completed >= 3 && kind != TableKind.reliability);
+        final legend = duo
+            ? 'En az 2 maç aynı takımda · Kıyaslamak için dokun'
+            : kind == TableKind.reliability
+            ? 'Geç iptal ve gelmeme oranı düşürür.'
+            : kind == TableKind.results
+            ? 'G Galibiyet · B Beraberlik · M Mağlubiyet'
+            : kind == TableKind.voting
+            ? 'Puanlar 10 üzerinden hesaplanır.'
+            : null;
+        final minigamesOn = club.enabled('minigames');
+        final c = context.c;
         return ListView.builder(
           physics: listPhysics,
           padding: pagePadding,
@@ -75,73 +101,159 @@ class _StatsPageState extends State<StatsPage> {
                     'İstatistik',
                     subtitle:
                         '${data.completed} maç  ·  $players oyuncu  ·  $goals gol',
-                  ),
-                  const SizedBox(height: 18),
-                  SeasonMenu(data, select),
-                  if (data.completed > 0) ...[
-                    gap,
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final tab in tabs)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: QuickFilter(
-                                tab.label,
-                                kind == tab,
-                                () => setState(() {
-                                  table = tab;
-                                  metric = null;
-                                }),
-                              ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (minigamesOn)
+                          IconButton(
+                            tooltip: 'Soyunma Odası',
+                            icon: const Icon(LucideIcons.gamepad2, size: 20),
+                            onPressed: () =>
+                                push<void>(context, const LockerPage()),
+                          ),
+                        if (data.completed > 0)
+                          IconButton(
+                            tooltip: searchOpen
+                                ? 'Aramayı kapat'
+                                : 'Oyuncu ara',
+                            icon: Icon(
+                              searchOpen ? LucideIcons.x : LucideIcons.search,
+                              size: 20,
                             ),
-                        ],
-                      ),
+                            onPressed: _toggleSearch,
+                          ),
+                      ],
                     ),
-                    gap,
+                  ),
+                  const SizedBox(height: 8),
+                  if (searchOpen || search.text.isNotEmpty) ...[
                     PlayerSearch(
                       search,
                       () => setState(() {}),
                       hint: 'Oyuncu ara',
+                      autofocus: true,
                     ),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 10,
-                      children: [
+                    const SizedBox(height: 10),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(child: SeasonMenu(data, select, compact: true)),
+                      if (data.completed > 0) ...[
+                        const SizedBox(width: 8),
                         SortMenu(
                           options,
                           sort,
                           (key) => setState(() => metric = key),
                         ),
-                        if (duo)
-                          QuickFilter(
-                            'Benim ikililerim',
-                            mine,
-                            () => setState(() => mine = !mine),
-                          )
-                        else if (data.completed >= 3 &&
-                            kind != TableKind.reliability)
-                          QuickFilter(
-                            'En az 3 maç',
-                            minimumThree,
-                            () => setState(() => minimumThree = !minimumThree),
-                          ),
                       ],
+                    ],
+                  ),
+                  if (data.completed > 0) ...[
+                    const SizedBox(height: 8),
+                    PressableScale(
+                      child: Material(
+                        color: c.field,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(color: c.line),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => push<void>(
+                            context,
+                            SeasonWrappedPage(seasonId: data.period),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  LucideIcons.sparkles,
+                                  size: 16,
+                                  color: c.accent,
+                                ),
+                                const SizedBox(width: 8),
+                                const Expanded(
+                                  child: Text(
+                                    'Sezon Özeti',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  'Kartı gör',
+                                  style: detailText(context).copyWith(
+                                    color: c.accent,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  LucideIcons.chevronRight,
+                                  size: 16,
+                                  color: c.accent,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                    if (duo ||
-                        kind == TableKind.results ||
-                        kind == TableKind.reliability)
+                    const SizedBox(height: 8),
+                    ChipStripFade(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(right: 20),
+                        child: Row(
+                          children: [
+                            for (final tab in tabs)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: QuickFilter(
+                                  tab.label,
+                                  kind == tab,
+                                  () => setState(() {
+                                    table = tab;
+                                    metric = null;
+                                  }),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (legend != null || showFilterChip)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(
-                          duo
-                              ? 'Aynı takımda en az iki maç oynayan ikililer'
-                              : kind == TableKind.reliability
-                              ? 'Geç iptaller ve gelinmeyen maçlar oranı düşürür.'
-                              : 'G Galibiyet   ·   B Beraberlik   ·   M Mağlubiyet',
-                          style: detailText(context),
+                        padding: const EdgeInsets.only(top: 4, bottom: 8),
+                        child: Row(
+                          children: [
+                            if (legend != null)
+                              Expanded(
+                                child: Text(legend, style: detailText(context)),
+                              )
+                            else
+                              const Spacer(),
+                            if (duo)
+                              QuickFilter(
+                                'Benim ikililerim',
+                                mine,
+                                () => setState(() => mine = !mine),
+                              )
+                            else if (data.completed >= 3 &&
+                                kind != TableKind.reliability)
+                              QuickFilter(
+                                'En az 3 maç',
+                                minimumThree,
+                                () => setState(
+                                  () => minimumThree = !minimumThree,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                   ],
@@ -176,6 +288,7 @@ class _StatsPageState extends State<StatsPage> {
                     ? TextButton(
                         onPressed: () => setState(() {
                           search.clear();
+                          searchOpen = false;
                           mine = false;
                           minimumThree = false;
                         }),
@@ -190,6 +303,7 @@ class _StatsPageState extends State<StatsPage> {
               kind,
               sort,
               data.period ?? allTime,
+              seasonId: data.period,
             );
           },
         );
@@ -199,11 +313,19 @@ class _StatsPageState extends State<StatsPage> {
 }
 
 class _RankedRow extends StatelessWidget {
-  const _RankedRow(this.index, this.row, this.kind, this.sort, this.period);
+  const _RankedRow(
+    this.index,
+    this.row,
+    this.kind,
+    this.sort,
+    this.period, {
+    required this.seasonId,
+  });
   final Json row;
   final TableKind kind;
   final int index;
   final String sort, period;
+  final String? seasonId;
 
   @override
   Widget build(BuildContext context) {
@@ -215,6 +337,8 @@ class _RankedRow extends StatelessWidget {
     final value = valueFor(row, sort, assists: assists);
     final headline = value < 0
         ? '—'
+        : sort == 'avg_rating'
+        ? ratingFixed(value)
         : "${sort == 'win_rate' || sort == 'attendance_rate' ? '%' : ''}${rating(value)}";
     final summary = switch (kind) {
       TableKind.results =>
@@ -227,7 +351,7 @@ class _RankedRow extends StatelessWidget {
         if (assists) "${row['assists']} asist",
       ].join(' · '),
       TableKind.voting =>
-        "${rating(row['avg_rating'])} / 5 · ${row['mvps']} kez maçın oyuncusu",
+        "${ratingFixed(row['avg_rating'])} / 10 · ${row['mvps']} kez maçın oyuncusu",
       TableKind.reliability =>
         "${row['matches_played']} maç · ${row['late_cancels']} geç iptal · ${row['no_shows']} gelmedi",
     };
@@ -238,33 +362,25 @@ class _RankedRow extends StatelessWidget {
         InkWell(
           onTap: () async {
             FocusScope.of(context).unfocus();
-            final member = pair
-                ? await sheet<String>(
-                    context,
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SectionTitle('Oyuncu kartları'),
-                        for (final side in ['a', 'b'])
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(row['member_${side}_name']),
-                            trailing: const Icon(
-                              LucideIcons.chevronRight,
-                              size: 18,
-                            ),
-                            onTap: () => Navigator.pop(
-                              context,
-                              row['member_${side}_id'],
-                            ),
-                          ),
-                      ],
-                    ),
-                  )
-                : row['member_id'];
-            if (member != null && context.mounted) {
-              await push<void>(context, PlayerPage(member, period: period));
+            if (pair) {
+              await push<void>(
+                context,
+                H2HPage(
+                  initialMemberA: row['member_a_id'] as String,
+                  initialMemberB: row['member_b_id'] as String,
+                  initialSeasonId: seasonId,
+                ),
+              );
+              return;
             }
+            await push<void>(
+              context,
+              PlayerPage(
+                row['member_id'] as String,
+                initialName: row.name,
+                period: period,
+              ),
+            );
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 14),
@@ -290,6 +406,8 @@ class _RankedRow extends StatelessWidget {
                         pair
                             ? "${row['member_a_name']} + ${row['member_b_name']}"
                             : row.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 16,
@@ -305,7 +423,7 @@ class _RankedRow extends StatelessWidget {
                       ],
                       if (kind == TableKind.voting && scores.isNotEmpty)
                         Text(
-                          scores.map(rating).join('   '),
+                          scores.map(ratingFixed).join('   '),
                           style: detailText(context),
                         ),
                     ],

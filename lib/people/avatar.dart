@@ -50,16 +50,34 @@ Future<void> saveAvatar(Json profile, Uint8List? jpeg) async {
     url = storage.getPublicUrl(path);
   }
 
+  Future<void> cleanupUploaded() async {
+    if (path == null) return;
+    try {
+      await storage.remove([path]);
+    } catch (_) {
+      // Best-effort cleanup of orphan upload.
+    }
+  }
+
   // Guard against replacing an avatar that changed on a different device.
-  final update = db.from('profiles').update({'avatar_url': url}).eq('id', user);
-  final saved =
-      await (old == null
-              ? update.isFilter('avatar_url', null)
-              : update.eq('avatar_url', old))
-          .select('id')
-          .maybeSingle();
+  Json? saved;
+  try {
+    final update = db
+        .from('profiles')
+        .update({'avatar_url': url})
+        .eq('id', user);
+    saved =
+        await (old == null
+                ? update.isFilter('avatar_url', null)
+                : update.eq('avatar_url', old))
+            .select('id')
+            .maybeSingle();
+  } catch (_) {
+    await cleanupUploaded();
+    rethrow;
+  }
   if (saved == null) {
-    if (path != null) await storage.remove([path]);
+    await cleanupUploaded();
     throw const FormatException(
       'Fotoğraf başka bir cihazda değişti. Profili yenileyip tekrar dene.',
     );
@@ -97,30 +115,66 @@ class _AvatarEditorState extends State<AvatarEditor> {
     super.dispose();
   }
 
-  Future<void> pick() async {
-    final file = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      requestFullMetadata: false,
+  Future<ImageSource?> _chooseSource() async {
+    if (kIsWeb) return ImageSource.gallery;
+    return sheet<ImageSource>(
+      context,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionTitle('Fotoğraf kaynağı'),
+          const SizedBox(height: 8),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(LucideIcons.image, size: 20),
+            title: const Text('Galeri'),
+            subtitle: const Text('Cihazından fotoğraf seç'),
+            onTap: () => Navigator.pop(context, ImageSource.gallery),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(LucideIcons.camera, size: 20),
+            title: const Text('Kamera'),
+            subtitle: const Text('Yeni fotoğraf çek'),
+            onTap: () => Navigator.pop(context, ImageSource.camera),
+          ),
+        ],
+      ),
     );
-    if (file == null || !mounted) return;
-    final codec = await ui.instantiateImageCodec(await file.readAsBytes());
+  }
+
+  Future<void> pick() async {
+    final source = await _chooseSource();
+    if (source == null || !mounted) return;
     try {
-      final frame = await codec.getNextFrame();
-      if (!mounted) {
-        frame.image.dispose();
-        return;
+      final file = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        requestFullMetadata: false,
+      );
+      if (file == null || !mounted) return;
+      final codec = await ui.instantiateImageCodec(await file.readAsBytes());
+      try {
+        final frame = await codec.getNextFrame();
+        if (!mounted) {
+          frame.image.dispose();
+          return;
+        }
+        image?.dispose();
+        setState(() {
+          image = frame.image;
+          zoom = 1;
+          offset = Offset.zero;
+          error = null;
+        });
+      } finally {
+        codec.dispose();
       }
-      image?.dispose();
-      setState(() {
-        image = frame.image;
-        zoom = 1;
-        offset = Offset.zero;
-        error = null;
-      });
-    } finally {
-      codec.dispose();
+    } catch (e) {
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
@@ -129,10 +183,18 @@ class _AvatarEditorState extends State<AvatarEditor> {
     final canvas = Canvas(recorder);
     _Crop(image!, zoom, offset).paint(canvas, const Size.square(_pixels * 1.0));
     final picture = recorder.endRecording();
-    final bitmap = await picture.toImage(_pixels, _pixels);
-    picture.dispose();
-    final raw = await bitmap.toByteData();
-    bitmap.dispose();
+    final ui.Image bitmap;
+    try {
+      bitmap = await picture.toImage(_pixels, _pixels);
+    } finally {
+      picture.dispose();
+    }
+    final ByteData? raw;
+    try {
+      raw = await bitmap.toByteData();
+    } finally {
+      bitmap.dispose();
+    }
     if (raw == null) {
       throw const FormatException('Fotoğraf okunamadı. Başka bir görsel seç.');
     }
@@ -143,7 +205,9 @@ class _AvatarEditorState extends State<AvatarEditor> {
   }
 
   Future<void> save({bool remove = false}) async {
-    final refresh = Preferences.of(context).refresh;
+    final refresh = context
+        .getInheritedWidgetOfExactType<Preferences>()!
+        .refresh;
     if (remove) {
       final ok = await confirm(
         context,
@@ -179,7 +243,7 @@ class _AvatarEditorState extends State<AvatarEditor> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SectionTitle('Profil fotoğrafı'),
+        const SectionTitle('Profil fotoğrafı'),
         gap,
         if (source == null)
           PersonAvatar(
@@ -239,17 +303,21 @@ class _AvatarEditorState extends State<AvatarEditor> {
           textAlign: TextAlign.center,
           style: detailText(context),
         ),
-        if (error != null)
+        if (error != null) ...[
+          const SizedBox(height: 8),
           Text(error!, style: TextStyle(color: context.c.danger)),
+        ],
         gap,
         if (source != null) ...[
           ActionButton('Fotoğrafı kaydet', onPressed: saving ? null : save),
           gap,
         ],
         ActionButton(
-          'Galeriden seç',
+          kIsWeb
+              ? 'Galeriden seç'
+              : (source == null ? 'Fotoğraf seç' : 'Başka fotoğraf seç'),
           secondary: source != null,
-          icon: LucideIcons.image,
+          icon: kIsWeb ? LucideIcons.image : LucideIcons.camera,
           onPressed: saving ? null : pick,
         ),
         if (user['avatar_url'] != null && source == null)

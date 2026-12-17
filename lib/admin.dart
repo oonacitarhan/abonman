@@ -11,8 +11,7 @@ const _inset = EdgeInsets.fromLTRB(16, 16, 16, 36);
 const _gap = SizedBox(height: 14);
 const _section = SizedBox(height: 24);
 
-Club _club(BuildContext context) =>
-    context.dependOnInheritedWidgetOfExactType<ClubScope>()!.club;
+Club _club(BuildContext context) => context.club;
 
 Future<void> _saveGroup(Club club, Json fields) async {
   final result = await db
@@ -41,10 +40,60 @@ class AdminPage extends StatefulWidget {
 
 class _AdminPageState extends State<AdminPage> {
   bool busy = false;
+  bool loadingCode = false;
+  String? inviteCodeValue;
+  String? _loadedGroupId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final club = _club(context);
+    if (!club.isAdmin) return;
+    final inline = club.group['invite_code'] as String?;
+    if (inline != null && inline.isNotEmpty) {
+      inviteCodeValue = inline;
+      _loadedGroupId = club.id;
+    } else if (_loadedGroupId != club.id) {
+      _loadedGroupId = club.id;
+      _loadInviteCode(club.id);
+    }
+  }
+
+  Future<void> _loadInviteCode(String groupId) async {
+    setState(() => loadingCode = true);
+    try {
+      final res = await db.rpc<Object?>(
+        'rpc_get_group_invite_code',
+        params: {'p_group_id': groupId},
+      );
+      if (!mounted || _loadedGroupId != groupId) return;
+      final parsed = switch (res) {
+        String s => s,
+        Map m => m['invite_code']?.toString(),
+        _ => res?.toString(),
+      };
+      setState(() => inviteCodeValue = parsed?.trim());
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    } finally {
+      if (mounted && _loadedGroupId == groupId) {
+        setState(() => loadingCode = false);
+      }
+    }
+  }
+
+  Future<void> _refreshAll(Club club) async {
+    await club.reload();
+    if (!mounted) return;
+    final current = context.clubRead;
+    if (current.isAdmin && (current.group['invite_code'] as String?) == null) {
+      await _loadInviteCode(current.id);
+    }
+  }
 
   Future<void> change({bool? signups}) async {
     if (busy) return;
-    final club = context.club;
+    final club = context.clubRead;
     setState(() => busy = true);
     try {
       if (signups == null) {
@@ -61,6 +110,10 @@ class _AdminPageState extends State<AdminPage> {
           params: {'p_group_id': club.id},
         );
         await club.reload();
+        if (mounted &&
+            (context.clubRead.group['invite_code'] as String?) == null) {
+          await _loadInviteCode(club.id);
+        }
       } else {
         await _saveGroup(club, {'signups_enabled': signups});
       }
@@ -78,6 +131,15 @@ class _AdminPageState extends State<AdminPage> {
     }
   }
 
+  Future<void> _copy(String text, String ok, String fail) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) toast(context, ok);
+    } catch (_) {
+      if (mounted) toast(context, fail);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final club = _club(context);
@@ -87,13 +149,15 @@ class _AdminPageState extends State<AdminPage> {
         body: const EmptyView('Yönetici yetkisi gerekiyor.'),
       );
     }
-    final String code = club.group['invite_code'];
-    final bool enabled = club.group['signups_enabled'];
+    final code =
+        inviteCodeValue ?? (club.group['invite_code'] as String?) ?? '';
+    final hasCode = code.isNotEmpty;
+    final bool enabled = club.group['signups_enabled'] == true;
     return Scaffold(
       appBar: AppBar(title: const Text('Yönetim')),
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: club.reload,
+          onRefresh: () => _refreshAll(club),
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: _inset,
@@ -131,36 +195,50 @@ class _AdminPageState extends State<AdminPage> {
                                   fontSize: 14,
                                 ),
                               ),
-                              SelectableText(
-                                code,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 2,
-                                  fontSize: 21,
+                              if (loadingCode && !hasCode)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    'Yükleniyor…',
+                                    style: TextStyle(
+                                      color: context.c.muted,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                )
+                              else
+                                SelectableText(
+                                  hasCode ? code : '–',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 2,
+                                    fontSize: 21,
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         ),
                         IconButton(
                           tooltip: 'Kodu kopyala',
-                          onPressed: !enabled || busy
+                          onPressed: !enabled || busy || !hasCode
                               ? null
-                              : () async {
-                                  try {
-                                    await Clipboard.setData(
-                                      ClipboardData(text: code),
-                                    );
-                                    if (context.mounted) {
-                                      toast(context, 'Davet kodu kopyalandı.');
-                                    }
-                                  } catch (_) {
-                                    if (context.mounted) {
-                                      toast(context, 'Kod kopyalanamadı.');
-                                    }
-                                  }
-                                },
+                              : () => _copy(
+                                  code,
+                                  'Davet kodu kopyalandı.',
+                                  'Kod kopyalanamadı.',
+                                ),
                           icon: const Icon(LucideIcons.copy, size: 19),
+                        ),
+                        IconButton(
+                          tooltip: 'Bağlantıyı kopyala',
+                          onPressed: !enabled || busy || !hasCode
+                              ? null
+                              : () => _copy(
+                                  '${appUrl}davet/$code',
+                                  'Davet bağlantısı kopyalandı.',
+                                  'Bağlantı kopyalanamadı.',
+                                ),
+                          icon: const Icon(LucideIcons.link, size: 19),
                         ),
                         IconButton(
                           tooltip: 'Davet kodunu yenile',
@@ -173,7 +251,7 @@ class _AdminPageState extends State<AdminPage> {
                     ActionButton(
                       'Daveti paylaş',
                       icon: LucideIcons.share2,
-                      onPressed: !enabled || busy
+                      onPressed: !enabled || busy || !hasCode
                           ? null
                           : () => shareText(
                               context,
@@ -237,7 +315,7 @@ class _AdminSectionState extends State<_AdminSection> {
   late Future<List<Json>> rows = load();
 
   Future<List<Json>> load() {
-    final id = context.club.id;
+    final id = context.clubRead.id;
     return switch (widget.area) {
       _Area.members =>
         db

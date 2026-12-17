@@ -1,10 +1,166 @@
 import 'dart:async';
 
 import 'package:abonman/core.dart';
+import 'package:abonman/locker/locker.dart'
+    show MatchWeatherChip, VenueInfoSheet;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'fixture.dart';
 import 'live.dart';
+
+String _hoursLabel(num hours) => hours == hours.round()
+    ? '${hours.round()}'
+    : hours.toString().replaceAll('.', ',');
+
+/// Opens the 3-mode WhatsApp / system share sheet for a match.
+Future<void> openMatchShareSheet(BuildContext context, Fixture m) async {
+  Future<String> buildText(ShareTemplate template) async {
+    List<Json>? goals;
+    if (template == ShareTemplate.summary && m.status == 'completed') {
+      try {
+        final rows = await db
+            .from('match_goals')
+            .select('scorer_member_id,assist_member_id')
+            .eq('match_id', m.id);
+        goals = rows.cast<Json>();
+      } catch (_) {
+        // Fall back to summary without goal breakdown if offline.
+      }
+    }
+    return m.shareMessage(
+      includeRoster: template == ShareTemplate.roster,
+      template: template,
+      goals: goals,
+    );
+  }
+
+  final chosen = await sheet<(ShareTemplate, bool)>(
+    context,
+    _ShareModeSheet(m),
+  );
+  if (!context.mounted || chosen == null) return;
+  final (template, copyOnly) = chosen;
+  final text = await buildText(template);
+  if (!context.mounted) return;
+  if (copyOnly) {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (context.mounted) toast(context, 'Mesaj panoya kopyalandı.');
+    } catch (_) {
+      if (context.mounted) toast(context, 'Mesaj kopyalanamadı.');
+    }
+  } else {
+    await shareText(context, text);
+  }
+}
+
+class _ShareModeSheet extends StatelessWidget {
+  const _ShareModeSheet(this.m);
+  final Fixture m;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final recommended = m.defaultShareTemplate;
+    final options = [
+      (
+        ShareTemplate.invite,
+        'Kayıt çağrısı',
+        'Boş yerler, saha notu ve maç bağlantısı',
+        LucideIcons.megaphone,
+      ),
+      (
+        ShareTemplate.roster,
+        'Kadro ve takımlar',
+        m.hasTeams
+            ? 'Takım dağılımı ve yedekler'
+            : 'Numaralı asil kadro ve yedekler',
+        LucideIcons.users,
+      ),
+      (
+        ShareTemplate.summary,
+        'Maç özeti',
+        'Skor, goller, maçın oyuncusu ve oylama',
+        LucideIcons.trophy,
+      ),
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Maçı paylaş'),
+        const SizedBox(height: 6),
+        Text(
+          'WhatsApp veya diğer uygulamalar için şablon seç.',
+          style: TextStyle(color: c.secondary, fontSize: 14),
+        ),
+        const SizedBox(height: 12),
+        for (final (template, title, subtitle, icon) in options)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: template == recommended ? c.tint(c.accent) : c.field,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(
+                  color: template == recommended
+                      ? c.accent.withValues(alpha: 0.35)
+                      : c.line,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                leading: Icon(
+                  icon,
+                  size: 20,
+                  color: template == recommended ? c.accent : c.secondary,
+                ),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (template == recommended) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.accent,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          'Önerilen',
+                          style: TextStyle(
+                            color: c.onAccent,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                subtitle: Text(subtitle),
+                trailing: IconButton(
+                  tooltip: 'Kopyala',
+                  icon: Icon(LucideIcons.copy, size: 18, color: c.secondary),
+                  onPressed: () => Navigator.pop(context, (template, true)),
+                ),
+                onTap: () => Navigator.pop(context, (template, false)),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 class MatchCard extends StatefulWidget {
   const MatchCard(this.fixture, {super.key, required this.refresh, this.open});
@@ -22,16 +178,24 @@ class _MatchCardState extends State<MatchCard> {
   bool gk = false;
   bool busy = false;
 
+  bool _defaultGk() =>
+      m.hasQuota && context.clubRead.profile['primary_position'] == 'KL';
+
   @override
   void initState() {
     super.initState();
+    gk = _defaultGk();
     tick();
   }
 
   @override
   void didUpdateWidget(MatchCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!m.hasQuota || m.id != oldWidget.fixture.id) gk = false;
+    if (!m.hasQuota) {
+      gk = false;
+    } else if (m.id != oldWidget.fixture.id || !oldWidget.fixture.hasQuota) {
+      gk = _defaultGk();
+    }
     tick();
   }
 
@@ -57,24 +221,90 @@ class _MatchCardState extends State<MatchCard> {
     super.dispose();
   }
 
-  Future<void> change(String action) async {
+  Future<void> _leaveOrDecline({required bool waiting}) async {
     if (busy) return;
-    final club = context.club;
+    final club = context.clubRead;
+    final num lateHours = club.settings['late_cancel_hours'] ?? 3;
+    final isLate = !waiting && m.late(DateTime.now(), lateHours);
+    final choice = await sheet<String>(
+      context,
+      Builder(
+        builder: (ctx) {
+          final c = ctx.c;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionTitle(waiting ? 'Sıradan ayrıl' : 'Kadrodan ayrıl'),
+              const SizedBox(height: 8),
+              Text(
+                isLate
+                    ? 'Maça ${_hoursLabel(lateHours)} saatten az kaldığı için bu değişiklik son dakika iptali sayılacak.'
+                    : waiting
+                    ? 'Yedek sırasındaki yerini kaybedeceksin.'
+                    : 'Yedekte uygun bir oyuncu varsa yerine geçecek.',
+                style: TextStyle(color: isLate ? c.warning : c.secondary),
+              ),
+              const SizedBox(height: 18),
+              ActionButton(
+                waiting ? 'Sadece sıradan çık' : 'Sadece kadrodan çık',
+                secondary: true,
+                danger: true,
+                onPressed: () async => Navigator.pop(ctx, 'cancel'),
+              ),
+              const SizedBox(height: 10),
+              ActionButton(
+                'Gelemeyeceğim (Gelemeyenlere yaz)',
+                danger: true,
+                onPressed: () async => Navigator.pop(ctx, 'decline'),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: c.secondary),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Vazgeç'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || choice == null) return;
+    await change(choice, skipConfirm: true);
+  }
+
+  Future<void> _confirmDecline() async {
+    if (busy) return;
+    if (!await confirm(
+      context,
+      'Gelemiyor musun?',
+      'Gelemeyenler listesine yazılacaksın. İstediğin zaman fikrini değiştirip kadroya katılabilirsin.',
+      label: 'Gelemiyorum',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    await change('decline', skipConfirm: true);
+  }
+
+  Future<void> change(String action, {bool skipConfirm = false}) async {
+    if (busy) return;
+    final club = context.clubRead;
     final self = m.registration(club.memberId);
     final active = ['main', 'waitlist'].contains(self?['status']);
     setState(() => busy = true);
     try {
-      if (action != 'join' && active) {
+      if (!skipConfirm && action != 'join' && active) {
+        final num lateHours = club.settings['late_cancel_hours'] ?? 3;
         final late =
-            self?['status'] == 'main' &&
-            m.late(DateTime.now(), club.settings['late_cancel_hours']);
+            self?['status'] == 'main' && m.late(DateTime.now(), lateHours);
         if (!await confirm(
           context,
           action == 'decline'
               ? 'Gelemiyor musun?'
               : 'Kadrodan ayrılmak istiyor musun?',
           late
-              ? 'Bu değişiklik son dakika iptali sayılacak.'
+              ? 'Maça ${_hoursLabel(lateHours)} saatten az kaldığı için bu değişiklik son dakika iptali sayılacak.'
               : self?['status'] == 'waitlist'
               ? 'Yedek sırasındaki yerini kaybedeceksin.'
               : 'Yedekte uygun bir oyuncu varsa yerine geçecek.',
@@ -119,6 +349,7 @@ class _MatchCardState extends State<MatchCard> {
   }
 
   Future<void> openMap() async {
+    if (m.location == null) return;
     try {
       if (await launchUrl(m.location!, mode: LaunchMode.externalApplication)) {
         return;
@@ -129,11 +360,49 @@ class _MatchCardState extends State<MatchCard> {
     }
   }
 
+  Future<void> _openVenueSheet() async {
+    final venue = m.venue;
+    if (venue == null) return;
+    final venueMap =
+        (m.row['venues'] as Json?) ??
+        <String, dynamic>{
+          'name': venue,
+          'maps_url': m.location?.toString(),
+          'notes': m.venueNotes,
+          'latitude': m.venueLat,
+          'longitude': m.venueLng,
+        };
+    await VenueInfoSheet.show(context, venue: venueMap, kickoffUtc: m.kickoff);
+  }
+
+  Future<void> _exportCalendar(String status) async {
+    final club = context.clubRead;
+    final notes = [
+      if (m.venueNotes != null) m.venueNotes!,
+      if (status == 'scheduled')
+        "Kayıt açılışı: ${formatTime(m.opens, 'd MMMM HH:mm')}",
+    ].join('\n');
+    final slug = m.id.length >= 8 ? m.id.substring(0, 8) : m.id;
+    await shareIcsCalendar(
+      context,
+      uid: m.id,
+      title: '${club.name} · ${m.title}',
+      startUtc: m.kickoff,
+      location: m.venue,
+      description: notes.isEmpty ? null : notes,
+      url: '${appUrl}mac/${m.id}',
+      filename: 'abonman-$slug.ics',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final now = DateTime.now();
     final status = m.stateAt(now);
+    final upcomingCalendar =
+        !m.terminal &&
+        ['scheduled', 'open', 'teams_ready', 'locked'].contains(status);
     final (label, color) = switch (status) {
       'open' => ('Kayıt açık', c.accent),
       'scheduled' => ('Planlandı', c.info),
@@ -149,73 +418,201 @@ class _MatchCardState extends State<MatchCard> {
         children: [
           if (widget.open != null)
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
                   child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
                     onTap: widget.open,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text(
-                        m.title.replaceAll('i', 'İ').toUpperCase(),
-                        style: board(32),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            m.title.replaceAll('i', 'İ').toUpperCase(),
+                            style: board(32),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
+                if (upcomingCalendar)
+                  IconButton(
+                    tooltip: 'Takvime ekle',
+                    onPressed: () => _exportCalendar(status),
+                    icon: Icon(
+                      LucideIcons.calendarPlus,
+                      size: 19,
+                      color: c.secondary,
+                    ),
+                  ),
                 IconButton(
                   tooltip: 'Maçı paylaş',
-                  onPressed: () =>
-                      shareText(context, m.shareMessage(includeRoster: false)),
+                  onPressed: () {
+                    final template = m.defaultShareTemplate;
+                    shareText(
+                      context,
+                      m.shareMessage(
+                        includeRoster: template == ShareTemplate.roster,
+                        template: template,
+                      ),
+                    );
+                  },
                   icon: Icon(LucideIcons.share2, size: 19, color: c.secondary),
                 ),
               ],
             ),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 4,
+          Row(
             children: [
-              Text(
-                '${m.date} · ${m.time}',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      '${m.date} · ${m.time}',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      m.format,
+                      style: TextStyle(
+                        color: c.secondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Text(
-                m.format,
-                style: TextStyle(
-                  color: c.secondary,
-                  fontWeight: FontWeight.w500,
+              if (widget.open == null && upcomingCalendar)
+                IconButton(
+                  tooltip: 'Takvime ekle',
+                  onPressed: () => _exportCalendar(status),
+                  icon: Icon(
+                    LucideIcons.calendarPlus,
+                    size: 19,
+                    color: c.secondary,
+                  ),
                 ),
-              ),
             ],
           ),
           if (m.venue != null)
-            InkWell(
-              onTap: m.location == null ? null : openMap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Row(
-                  children: [
-                    Icon(LucideIcons.mapPin, color: c.secondary, size: 16),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        m.venue!,
-                        style: TextStyle(color: c.secondary, fontSize: 15),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap:
+                              m.venueNotes != null ||
+                                  (m.venueLat != null && m.venueLng != null)
+                              ? _openVenueSheet
+                              : m.location != null
+                              ? openMap
+                              : null,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Row(
+                                crossAxisAlignment: m.venueNotes != null
+                                    ? CrossAxisAlignment.start
+                                    : CrossAxisAlignment.center,
+                                children: [
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      top: m.venueNotes != null ? 3 : 0,
+                                    ),
+                                    child: Icon(
+                                      LucideIcons.mapPin,
+                                      color: c.secondary,
+                                      size: 16,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          m.venue!,
+                                          style: TextStyle(
+                                            color: c.ink,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        if (m.venueNotes != null)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 2,
+                                            ),
+                                            child: Text(
+                                              m.venueNotes!,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: c.muted,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (m.location != null)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: c.ink,
+                            minimumSize: const Size(48, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          onPressed: openMap,
+                          icon: Icon(
+                            LucideIcons.navigation,
+                            size: 15,
+                            color: c.accent,
+                          ),
+                          label: const Text(
+                            'Yol tarifi',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (!m.terminal && m.venueLat != null && m.venueLng != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: MatchWeatherChip(
+                        lat: m.venueLat,
+                        lng: m.venueLng,
+                        kickoffUtc: m.kickoff,
+                        onTap: _openVenueSheet,
                       ),
                     ),
-                    if (m.location != null) ...[
-                      const SizedBox(width: 6),
-                      Icon(
-                        LucideIcons.externalLink,
-                        size: 14,
-                        color: c.secondary,
-                      ),
-                    ],
-                  ],
-                ),
+                ],
               ),
             ),
           const Divider(height: 20),
@@ -243,7 +640,7 @@ class _MatchCardState extends State<MatchCard> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (status == 'open') ...[
-                    Icon(LucideIcons.radio, size: 16, color: color),
+                    _BreathingRadioDot(color: color),
                     const SizedBox(width: 6),
                   ],
                   Flexible(
@@ -312,6 +709,7 @@ class _MatchCardState extends State<MatchCard> {
             ),
           if (widget.open != null)
             InkWell(
+              borderRadius: BorderRadius.circular(8),
               onTap: widget.open,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
@@ -357,21 +755,23 @@ class _MatchCardState extends State<MatchCard> {
     final main = self?['status'] == 'main';
     final waiting = self?['status'] == 'waitlist';
     final declined = self?['status'] == 'declined';
+    final num lateHours = club.settings['late_cancel_hours'] ?? 3;
     final locked = !club.isAdmin && status == 'locked';
     final lateLock =
         main &&
         !club.isAdmin &&
         club.settings['lock_cancel_inside_threshold'] == true &&
-        m.late(now, club.settings['late_cancel_hours']);
+        m.late(now, lateHours);
     final canJoin = status == 'open';
     final full = m.slotFull(gk);
     return [
       if (status == 'scheduled') ...[
         Text(
           "Kayıt açılışı · ${formatTime(m.opens, 'd MMMM HH:mm')}",
-          style: TextStyle(color: c.secondary),
+          style: TextStyle(color: c.secondary, fontSize: 14),
         ),
-        Text(countdown(m.opens.difference(now)), style: board(30)),
+        const SizedBox(height: 10),
+        _StadiumCountdown(m.opens.difference(now)),
       ],
       if (main || waiting) ...[
         Row(
@@ -402,28 +802,45 @@ class _MatchCardState extends State<MatchCard> {
           ],
         ),
         if (waiting)
-          Text(
-            'Sıran geldiğinde otomatik olarak asil kadroya geçeceksin.',
-            style: TextStyle(color: c.secondary),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              m.hasQuota
+                  ? 'Sıran geldiğinde kendi mevkin (kaleci / saha) için otomatik olarak asil kadroya geçeceksin.'
+                  : 'Sıran geldiğinde otomatik olarak asil kadroya geçeceksin.',
+              style: TextStyle(color: c.secondary, fontSize: 14),
+            ),
           ),
-        if (lateLock || locked)
-          Text(
-            'Ayrılmak için yöneticiyle iletişime geç.',
-            style: TextStyle(color: c.secondary),
+        if (locked)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Kadro yönetici tarafından kilitlendi. Değişiklik için yöneticiyle iletişime geç.',
+              style: TextStyle(color: c.warning, fontSize: 14),
+            ),
           )
-        else if (m.kickoff.isAfter(now))
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              TextButton(
-                onPressed: busy ? null : () => change('cancel'),
-                child: Text(
-                  waiting ? 'Sıradan ayrıl' : 'Kadrodan ayrıl',
-                  style: TextStyle(color: c.secondary),
-                ),
+        else if (lateLock)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Maça ${_hoursLabel(lateHours)} saatten az kaldığı için iptal kilitli. Ayrılmak için yöneticiyle iletişime geç.',
+              style: TextStyle(color: c.warning, fontSize: 14),
+            ),
+          )
+        else if (m.kickoff.isAfter(now) || club.isAdmin)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: c.secondary),
+                onPressed: busy
+                    ? null
+                    : () => _leaveOrDecline(waiting: waiting),
+                icon: const Icon(LucideIcons.logOut, size: 17),
+                label: Text(waiting ? 'Sıradan ayrıl' : 'Kadrodan ayrıl'),
               ),
-              declineButton(),
-            ],
+            ),
           ),
       ] else if (canJoin) ...[
         if (declined)
@@ -436,9 +853,55 @@ class _MatchCardState extends State<MatchCard> {
           ),
         if (m.hasQuota) ...[
           SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Saha oyuncusu')),
-              ButtonSegment(value: true, label: Text('Kaleci')),
+            segments: [
+              ButtonSegment(
+                value: false,
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Flexible(
+                      child: Text(
+                        'Saha',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '${m.outfieldCount}/${m.outfieldCapacity}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: !gk ? null : c.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              ButtonSegment(
+                value: true,
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Flexible(
+                      child: Text(
+                        'Kaleci',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '${m.keepers}/${m.quota}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: gk ? null : c.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
             showSelectedIcon: false,
             selected: {gk},
@@ -457,24 +920,125 @@ class _MatchCardState extends State<MatchCard> {
           icon: LucideIcons.userPlus,
           onPressed: busy ? null : () => change('join'),
         ),
-        if (!declined) declineButton(),
+        if (!declined)
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: c.secondary),
+            onPressed: busy ? null : _confirmDecline,
+            child: const Text('Gelemiyorum'),
+          ),
       ] else if (status == 'teams_ready' && widget.open != null)
-        OutlinedButton(
-          onPressed: widget.open,
-          child: const Text('Takımları gör'),
+        ActionButton(
+          'Takımları gör',
+          secondary: true,
+          icon: LucideIcons.users,
+          onPressed: () async => widget.open!(),
         ),
     ];
   }
+}
 
-  Widget declineButton() => TextButton(
-    onPressed: busy ? null : () => change('decline'),
-    child: Text('Gelemiyorum', style: TextStyle(color: context.c.secondary)),
-  );
+class _BreathingRadioDot extends StatefulWidget {
+  const _BreathingRadioDot({required this.color});
+  final Color color;
 
-  String countdown(Duration duration) {
+  @override
+  State<_BreathingRadioDot> createState() => _BreathingRadioDotState();
+}
+
+class _BreathingRadioDotState extends State<_BreathingRadioDot> {
+  Timer? _timer;
+  bool _dim = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disable = MediaQuery.disableAnimationsOf(context);
+    if (disable) {
+      _timer?.cancel();
+      _timer = null;
+      _dim = false;
+    } else {
+      _timer ??= Timer.periodic(const Duration(milliseconds: 1800), (_) {
+        if (mounted) setState(() => _dim = !_dim);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disable = MediaQuery.disableAnimationsOf(context);
+    return AnimatedOpacity(
+      opacity: disable || !_dim ? 1.0 : 0.35,
+      duration: disable ? Duration.zero : const Duration(milliseconds: 900),
+      curve: Curves.easeInOut,
+      child: Icon(LucideIcons.radio, size: 16, color: widget.color),
+    );
+  }
+}
+
+class _StadiumCountdown extends StatelessWidget {
+  const _StadiumCountdown(this.duration);
+  final Duration duration;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final clamped = duration.isNegative ? Duration.zero : duration;
     String two(int n) => n.toString().padLeft(2, '0');
-    final days = duration.inDays;
-    return '${days > 0 ? "$days gün " : ""}${two(duration.inHours % 24)}:${two(duration.inMinutes % 60)}:${two(duration.inSeconds % 60)}';
+    final days = clamped.inDays;
+    final cells = <(String, String)>[
+      if (days > 0) (two(days), 'gün'),
+      (two(clamped.inHours % 24), 'sa'),
+      (two(clamped.inMinutes % 60), 'dk'),
+      (two(clamped.inSeconds % 60), 'sn'),
+    ];
+    return Semantics(
+      label: 'Kayıt açılışına kalan süre',
+      value: cells.map((e) => '${e.$1} ${e.$2}').join(' '),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, cell) in cells.indexed) ...[
+            if (i > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: Text(':', style: board(22, color: c.muted)),
+              ),
+            Container(
+              constraints: const BoxConstraints(minWidth: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+              decoration: BoxDecoration(
+                color: c.field,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.line),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(cell.$1, style: board(26, color: c.ink)),
+                  const SizedBox(height: 1),
+                  Text(
+                    cell.$2,
+                    style: TextStyle(
+                      color: c.muted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      height: 1.1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 
@@ -483,12 +1047,19 @@ class _Preview extends StatelessWidget {
   final List<Json> players;
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final count = ((constraints.maxWidth - 10) / 23).floor().clamp(
-          0,
-          players.length.clamp(0, 7),
-        );
+        final maxSlots = ((constraints.maxWidth - 10) / 23).floor().clamp(0, 7);
+        var count = players.length.clamp(0, maxSlots);
+        var overflow = players.length - count;
+        if (overflow > 0 && count > 0) {
+          final neededWidth = count * 23 + 34;
+          if (neededWidth > constraints.maxWidth) {
+            count = (count - 1).clamp(0, players.length);
+            overflow = players.length - count;
+          }
+        }
         return SizedBox(
           height: 32,
           child: Stack(
@@ -498,7 +1069,7 @@ class _Preview extends StatelessWidget {
                   left: i * 23,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: context.c.surface,
+                      color: c.surface,
                       shape: BoxShape.circle,
                     ),
                     child: Padding(
@@ -509,6 +1080,26 @@ class _Preview extends StatelessWidget {
                         url:
                             players[i]['group_members']['profiles']?['avatar_url'],
                       ),
+                    ),
+                  ),
+                ),
+              if (overflow > 0)
+                Positioned(
+                  left: count * 23,
+                  top: 2,
+                  child: Container(
+                    height: 28,
+                    constraints: const BoxConstraints(minWidth: 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 7),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: c.field,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: c.strong),
+                    ),
+                    child: Text(
+                      '+$overflow',
+                      style: board(13, color: c.secondary),
                     ),
                   ),
                 ),

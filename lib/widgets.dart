@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart' show HapticFeedback;
+
 import 'core.dart';
 
 class Panel extends StatelessWidget {
@@ -178,33 +182,392 @@ class LoadError extends StatelessWidget {
   );
 }
 
+/// Reusable tactile press-scale primitive (`0.97`, `120ms`, ease-out).
+class PressableScale extends StatefulWidget {
+  const PressableScale({
+    super.key,
+    required this.child,
+    this.enabled = true,
+    this.scale = 0.97,
+    this.haptic = false,
+    this.onTap,
+  });
+  final Widget child;
+  final bool enabled;
+  final double scale;
+  final bool haptic;
+  final VoidCallback? onTap;
+
+  @override
+  State<PressableScale> createState() => _PressableScaleState();
+}
+
+class _PressableScaleState extends State<PressableScale> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final scaled = AnimatedScale(
+      scale: _pressed && widget.enabled && !reduce ? widget.scale : 1,
+      duration: const Duration(milliseconds: 120),
+      curve: const Cubic(0.23, 1, 0.32, 1),
+      child: widget.child,
+    );
+    if (widget.onTap != null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: widget.enabled ? (_) => _setPressed(true) : null,
+        onTapUp: (_) => _setPressed(false),
+        onTapCancel: () => _setPressed(false),
+        onTap: widget.enabled
+            ? () {
+                if (widget.haptic) unawaited(HapticFeedback.lightImpact());
+                widget.onTap!();
+              }
+            : null,
+        child: scaled,
+      );
+    }
+    return Listener(
+      onPointerDown: (_) {
+        if (!widget.enabled) return;
+        _setPressed(true);
+        if (widget.haptic) unawaited(HapticFeedback.lightImpact());
+      },
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
+      child: scaled,
+    );
+  }
+}
+
+class _SkeletonPulse extends StatefulWidget {
+  const _SkeletonPulse({required this.child});
+  final Widget child;
+
+  @override
+  State<_SkeletonPulse> createState() => _SkeletonPulseState();
+}
+
+class _SkeletonPulseState extends State<_SkeletonPulse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.45,
+    end: 0.85,
+  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Opacity(opacity: 0.7, child: widget.child);
+    }
+    return FadeTransition(opacity: _opacity, child: widget.child);
+  }
+}
+
+class _SkeletonBar extends StatelessWidget {
+  const _SkeletonBar({
+    this.width,
+    required this.height,
+    this.radius = 8,
+    this.circle = false,
+  });
+  final double? width;
+  final double height;
+  final double radius;
+  final bool circle;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: circle ? height : width,
+    height: height,
+    decoration: BoxDecoration(
+      color: context.c.field,
+      shape: circle ? BoxShape.circle : BoxShape.rectangle,
+      borderRadius: circle ? null : BorderRadius.circular(radius),
+    ),
+  );
+}
+
+enum LoadingKind { general, matches, roster, pitch, stats }
+
 class LoadingView extends StatelessWidget {
-  const LoadingView({super.key});
+  const LoadingView({super.key, this.kind = LoadingKind.general});
+  final LoadingKind kind;
+
   @override
   Widget build(BuildContext context) => Semantics(
     label: 'Yükleniyor',
+    child: switch (kind) {
+      LoadingKind.matches => const SingleChildScrollView(
+        physics: NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _SkeletonPulse(child: _SkeletonBar(width: 140, height: 28)),
+            SizedBox(height: 16),
+            MatchCardSkeleton(),
+            SizedBox(height: 14),
+            MatchCardSkeleton(),
+          ],
+        ),
+      ),
+      LoadingKind.roster => const RosterListSkeleton(),
+      LoadingKind.pitch => const PitchSkeleton(),
+      LoadingKind.stats => const StatsSkeleton(),
+      LoadingKind.general => _SkeletonPulse(
+        child: SingleChildScrollView(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: _SkeletonBar(width: 148, height: 28, radius: 6),
+              ),
+              for (int i = 0; i < 5; i++)
+                Container(
+                  height: i == 0 ? 150 : 58,
+                  margin: const EdgeInsets.only(top: 12),
+                  decoration: BoxDecoration(
+                    color: context.c.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: context.c.line),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    },
+  );
+}
+
+class MatchCardSkeleton extends StatelessWidget {
+  const MatchCardSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => _SkeletonPulse(
+    child: Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Expanded(child: _SkeletonBar(height: 22)),
+              SizedBox(width: 12),
+              _SkeletonBar(width: 78, height: 24, radius: 999),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const _SkeletonBar(width: 210, height: 15),
+          const SizedBox(height: 16),
+          const _SkeletonBar(height: 8, radius: 999),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              for (int i = 0; i < 6; i++)
+                const Padding(
+                  padding: EdgeInsets.only(right: 6),
+                  child: _SkeletonBar(height: 30, circle: true),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const _SkeletonBar(height: 48, radius: 10),
+        ],
+      ),
+    ),
+  );
+}
+
+class RosterListSkeleton extends StatelessWidget {
+  const RosterListSkeleton({super.key, this.count = 6});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => _SkeletonPulse(
     child: SingleChildScrollView(
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            height: 28,
-            width: 148,
-            margin: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              color: context.c.field,
-              borderRadius: BorderRadius.circular(6),
+          const _SkeletonBar(width: 130, height: 28, radius: 6),
+          const SizedBox(height: 14),
+          const Row(
+            children: [
+              _SkeletonBar(width: 68, height: 34, radius: 999),
+              SizedBox(width: 8),
+              _SkeletonBar(width: 68, height: 34, radius: 999),
+              SizedBox(width: 8),
+              _SkeletonBar(width: 82, height: 34, radius: 999),
+            ],
+          ),
+          const SizedBox(height: 16),
+          for (int i = 0; i < count; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Panel(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    const _SkeletonBar(height: 40, circle: true),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _SkeletonBar(width: 140, height: 16),
+                          SizedBox(height: 6),
+                          _SkeletonBar(width: 86, height: 12),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    for (int j = 0; j < 3; j++)
+                      const Padding(
+                        padding: EdgeInsets.only(right: 4),
+                        child: _SkeletonBar(width: 22, height: 22, radius: 5),
+                      ),
+                    const SizedBox(width: 6),
+                    const _SkeletonBar(width: 34, height: 24, radius: 6),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class PitchSkeleton extends StatelessWidget {
+  const PitchSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => _SkeletonPulse(
+    child: SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Expanded(child: _SkeletonBar(height: 44, radius: 10)),
+              SizedBox(width: 10),
+              Expanded(child: _SkeletonBar(height: 44, radius: 10)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          AspectRatio(
+            aspectRatio: 0.78,
+            child: Panel(
+              padding: EdgeInsets.zero,
+              child: Center(
+                child: Container(
+                  width: 84,
+                  height: 84,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: context.c.strong, width: 1.5),
+                  ),
+                ),
+              ),
             ),
           ),
-          for (int i = 0; i < 5; i++)
-            Container(
-              height: i == 0 ? 150 : 58,
-              margin: const EdgeInsets.only(top: 12),
-              decoration: BoxDecoration(
-                color: context.c.surface,
-                borderRadius: BorderRadius.circular(14),
+          const SizedBox(height: 14),
+          const Row(
+            children: [
+              Expanded(child: _SkeletonBar(height: 96, radius: 14)),
+              SizedBox(width: 12),
+              Expanded(child: _SkeletonBar(height: 96, radius: 14)),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class StatsSkeleton extends StatelessWidget {
+  const StatsSkeleton({super.key, this.count = 6});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => _SkeletonPulse(
+    child: SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Expanded(child: _SkeletonBar(height: 42, radius: 10)),
+              SizedBox(width: 10),
+              _SkeletonBar(width: 112, height: 42, radius: 10),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Row(
+            children: [
+              Expanded(child: _SkeletonBar(height: 74, radius: 14)),
+              SizedBox(width: 10),
+              Expanded(child: _SkeletonBar(height: 74, radius: 14)),
+              SizedBox(width: 10),
+              Expanded(child: _SkeletonBar(height: 74, radius: 14)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          for (int i = 0; i < count; i++)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Panel(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    _SkeletonBar(width: 24, height: 20, radius: 5),
+                    SizedBox(width: 12),
+                    _SkeletonBar(height: 36, circle: true),
+                    SizedBox(width: 12),
+                    Expanded(child: _SkeletonBar(height: 16)),
+                    SizedBox(width: 14),
+                    _SkeletonBar(width: 44, height: 22, radius: 6),
+                  ],
+                ),
               ),
             ),
         ],
@@ -221,19 +584,21 @@ class ActionButton extends StatefulWidget {
     this.icon,
     this.secondary = false,
     this.danger = false,
+    this.loading = false,
   });
   final String label;
   final Future<void> Function()? onPressed;
   final IconData? icon;
-  final bool secondary, danger;
+  final bool secondary, danger, loading;
   @override
   State<ActionButton> createState() => _ActionButtonState();
 }
 
 class _ActionButtonState extends State<ActionButton> {
-  bool busy = false, pressed = false;
+  bool busy = false;
   Future<void> run() async {
-    if (busy || widget.onPressed == null) return;
+    if (busy || widget.loading || widget.onPressed == null) return;
+    if (!widget.secondary) unawaited(HapticFeedback.lightImpact());
     setState(() => busy = true);
     try {
       await widget.onPressed!();
@@ -247,17 +612,25 @@ class _ActionButtonState extends State<ActionButton> {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final active = widget.onPressed != null && !busy;
+    final isBusy = busy || widget.loading;
+    final active = widget.onPressed != null && !isBusy;
+    final primaryBg = widget.danger ? c.danger : c.accent;
+    final primaryFg = widget.danger
+        ? (c.dark ? c.ground : Colors.white)
+        : c.onAccent;
+    final secondaryFg = widget.danger ? c.danger : c.ink;
+    final spinnerColor = widget.secondary ? secondaryFg : primaryFg;
+
     final child = Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        if (busy || widget.icon != null) ...[
-          busy
+        if (isBusy || widget.icon != null) ...[
+          isBusy
               ? SizedBox.square(
                   dimension: 18,
                   child: CircularProgressIndicator(
-                    color: c.secondary,
+                    color: spinnerColor,
                     strokeWidth: 2,
                   ),
                 )
@@ -267,37 +640,295 @@ class _ActionButtonState extends State<ActionButton> {
         Flexible(child: Text(widget.label, textAlign: TextAlign.center)),
       ],
     );
-    return Listener(
-      onPointerDown: (_) {
-        if (active) setState(() => pressed = true);
-      },
-      onPointerUp: (_) => setState(() => pressed = false),
-      onPointerCancel: (_) => setState(() => pressed = false),
-      child: AnimatedScale(
-        scale: pressed && !MediaQuery.disableAnimationsOf(context) ? .97 : 1,
-        duration: const Duration(milliseconds: 120),
-        curve: const Cubic(.23, 1, .32, 1),
-        child: SizedBox(
-          width: double.infinity,
-          child: widget.secondary
-              ? OutlinedButton(
-                  style: widget.danger
-                      ? OutlinedButton.styleFrom(foregroundColor: c.danger)
-                      : null,
-                  onPressed: active ? run : null,
-                  child: child,
-                )
-              : FilledButton(
-                  style: widget.danger
-                      ? FilledButton.styleFrom(
-                          backgroundColor: c.danger,
-                          foregroundColor: c.dark ? c.ground : Colors.white,
-                        )
-                      : null,
-                  onPressed: active ? run : null,
-                  child: child,
+
+    return PressableScale(
+      enabled: active,
+      child: SizedBox(
+        width: double.infinity,
+        child: widget.secondary
+            ? OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: secondaryFg,
+                  disabledForegroundColor: isBusy ? secondaryFg : c.muted,
+                  side: BorderSide(
+                    color: widget.danger && (active || isBusy)
+                        ? c.danger.withValues(alpha: 0.6)
+                        : c.strong,
+                  ),
                 ),
+                onPressed: active ? run : null,
+                child: child,
+              )
+            : FilledButton(
+                style: widget.danger || isBusy
+                    ? FilledButton.styleFrom(
+                        backgroundColor: primaryBg,
+                        foregroundColor: primaryFg,
+                        disabledBackgroundColor: isBusy ? primaryBg : c.field,
+                        disabledForegroundColor: isBusy ? primaryFg : c.muted,
+                      )
+                    : null,
+                onPressed: active ? run : null,
+                child: child,
+              ),
+      ),
+    );
+  }
+}
+
+/// Tactile 1–10 point selector in a one-handed 5×2 grid with WCAG 1.4.1 non-color active state.
+class TenPointPicker extends StatelessWidget {
+  const TenPointPicker({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.label,
+    this.enabled = true,
+  });
+
+  final int? value;
+  final ValueChanged<int> onChanged;
+  final String? label;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    Widget row(int start) => Row(
+      children: [
+        for (int n = start; n < start + 5; n++) ...[
+          if (n > start) const SizedBox(width: 6),
+          Expanded(
+            child: _TenPointCell(
+              number: n,
+              selected: value == n,
+              enabled: enabled,
+              label: label,
+              onTap: () {
+                unawaited(HapticFeedback.selectionClick());
+                onChanged(n);
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (label != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label!,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: c.secondary,
+                    ),
+                  ),
+                ),
+                Text(
+                  value != null ? '$value / 10' : '–',
+                  style: board(17, color: value != null ? c.accent : c.muted),
+                ),
+              ],
+            ),
+          ),
+        row(1),
+        const SizedBox(height: 6),
+        row(6),
+      ],
+    );
+  }
+}
+
+class _TenPointCell extends StatelessWidget {
+  const _TenPointCell({
+    required this.number,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+    this.label,
+  });
+
+  final int number;
+  final bool selected;
+  final bool enabled;
+  final String? label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final semanticLabel = label != null
+        ? '$label: $number / 10'
+        : '$number / 10';
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      label: semanticLabel,
+      child: PressableScale(
+        enabled: enabled,
+        scale: 0.95,
+        child: Material(
+          color: selected ? c.accent : c.field,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(
+              color: selected ? c.accent : c.line,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            child: SizedBox(
+              height: 44,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    '$number',
+                    style: board(
+                      selected ? 19 : 18,
+                      color: selected
+                          ? c.onAccent
+                          : (enabled ? c.ink : c.muted),
+                    ),
+                  ),
+                  if (selected)
+                    Container(
+                      margin: const EdgeInsets.only(top: 2),
+                      width: 14,
+                      height: 2.5,
+                      decoration: BoxDecoration(
+                        color: c.onAccent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// Horizontal 10-segment stadium meter with tabular `0,0` readout.
+class TenPointBar extends StatelessWidget {
+  const TenPointBar({
+    super.key,
+    required this.value,
+    this.label,
+    this.decimals = 1,
+    this.height = 8,
+    this.showValue = true,
+    this.accentColor,
+  });
+
+  final double? value;
+  final String? label;
+  final int decimals;
+  final double height;
+  final bool showValue;
+  final Color? accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final clamped = value?.clamp(0.0, 10.0);
+    final fill = accentColor ?? c.accent;
+    final formatted = clamped == null
+        ? '–'
+        : clamped.toStringAsFixed(decimals).replaceFirst('.', ',');
+
+    final bar = Row(
+      children: [
+        for (int i = 0; i < 10; i++) ...[
+          if (i > 0) const SizedBox(width: 2),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox(
+                height: height,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(color: c.pressed),
+                    if (clamped != null && clamped > i)
+                      FractionallySizedBox(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: (clamped - i).clamp(0.0, 1.0),
+                        child: ColoredBox(color: fill),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+
+    final semantic = label != null
+        ? '$label: $formatted / 10'
+        : '$formatted / 10';
+
+    if (label != null) {
+      return Semantics(
+        label: semantic,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label!,
+                    style: TextStyle(fontSize: 14, color: c.secondary),
+                  ),
+                ),
+                if (showValue)
+                  Text(
+                    formatted,
+                    style: board(18, color: clamped == null ? c.muted : c.ink),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            bar,
+          ],
+        ),
+      );
+    }
+
+    return Semantics(
+      label: semantic,
+      child: Row(
+        children: [
+          Expanded(child: bar),
+          if (showValue) ...[
+            const SizedBox(width: 10),
+            SizedBox(
+              width: decimals >= 2 ? 42 : 34,
+              child: Text(
+                formatted,
+                textAlign: TextAlign.right,
+                style: board(17, color: clamped == null ? c.muted : c.ink),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

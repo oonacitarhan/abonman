@@ -76,10 +76,12 @@ class _Catalog extends StatelessWidget {
       padding: _inset,
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
-        FilledButton.icon(
-          label: Text('$label ekle'),
-          icon: const Icon(LucideIcons.plus, size: 19),
-          onPressed: () => save(context),
+        ActionButton(
+          '$label ekle',
+          icon: LucideIcons.plus,
+          onPressed: () async {
+            save(context);
+          },
         ),
         _gap,
         if (rows.isEmpty)
@@ -173,12 +175,61 @@ class _CatalogEditorState extends State<_CatalogEditor> {
   late String name = widget.item?['name'] ?? '',
       notes = widget.item?['notes'] ?? '',
       url = widget.item?['maps_url'] ?? '';
+  late final TextEditingController _latCtrl = TextEditingController(
+    text: widget.item?['latitude']?.toString() ?? '',
+  );
+  late final TextEditingController _lngCtrl = TextEditingController(
+    text: widget.item?['longitude']?.toString() ?? '',
+  );
   late bool active = widget.item?['is_active'] ?? widget.firstSeason;
   late DateTime start = DateUtils.dateOnly(
     DateTime.tryParse(widget.item?['start_date'] ?? '') ??
         turkeyTime(DateTime.now()),
   );
   late DateTime? end = DateTime.tryParse(widget.item?['end_date'] ?? '');
+
+  @override
+  void dispose() {
+    _latCtrl.dispose();
+    _lngCtrl.dispose();
+    super.dispose();
+  }
+
+  /// Extracts `(lat, lng)` from pasted Google Maps URLs (`@lat,lng`, `!3dLAT!4dLNG`, `q=lat,lng`, `ll=lat,lng`).
+  (double, double)? _extractCoords(String rawUrl) {
+    final patterns = [
+      RegExp(r'@(-?\d+\.\d+),(-?\d+\.\d+)'),
+      RegExp(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)'),
+      RegExp(r'[?&](?:q|ll|query)=(-?\d+\.\d+),(-?\d+\.\d+)'),
+    ];
+    for (final pattern in patterns) {
+      final match = pattern.firstMatch(rawUrl);
+      if (match != null) {
+        final lat = double.tryParse(match.group(1)!);
+        final lng = double.tryParse(match.group(2)!);
+        if (lat != null &&
+            lng != null &&
+            lat >= -90 &&
+            lat <= 90 &&
+            lng >= -180 &&
+            lng <= 180) {
+          return (lat, lng);
+        }
+      }
+    }
+    return null;
+  }
+
+  void _onUrlChanged(String value) {
+    url = value;
+    final extracted = _extractCoords(value);
+    if (extracted != null &&
+        _latCtrl.text.trim().isEmpty &&
+        _lngCtrl.text.trim().isEmpty) {
+      _latCtrl.text = extracted.$1.toStringAsFixed(6);
+      _lngCtrl.text = extracted.$2.toStringAsFixed(6);
+    }
+  }
 
   Widget dateButton(bool first) {
     final date = first ? start : end;
@@ -211,7 +262,7 @@ class _CatalogEditorState extends State<_CatalogEditor> {
 
   Future<void> save() async {
     final season = widget.season;
-    final group = context.club.id;
+    final group = context.clubRead.id;
     final table = season ? 'seasons' : 'venues';
     final id = widget.item?['id'];
     if (name.trim().length < 2) {
@@ -228,6 +279,25 @@ class _CatalogEditorState extends State<_CatalogEditor> {
             uri.host.isEmpty)) {
       throw const FormatException('Geçerli bir harita bağlantısı gir.');
     }
+    double? lat, lng;
+    if (!season) {
+      final rawLat = _latCtrl.text.trim().replaceAll(',', '.');
+      final rawLng = _lngCtrl.text.trim().replaceAll(',', '.');
+      if (rawLat.isNotEmpty || rawLng.isNotEmpty) {
+        lat = double.tryParse(rawLat);
+        lng = double.tryParse(rawLng);
+        if (lat == null ||
+            lng == null ||
+            lat < -90 ||
+            lat > 90 ||
+            lng < -180 ||
+            lng > 180) {
+          throw const FormatException(
+            'Geçerli bir enlem (-90..90) ve boylam (-180..180) gir.',
+          );
+        }
+      }
+    }
     final data = <String, dynamic>{
       'name': name.trim(),
       if (season) ...{
@@ -237,6 +307,8 @@ class _CatalogEditorState extends State<_CatalogEditor> {
       } else ...{
         'maps_url': url.trim().isEmpty ? null : url.trim(),
         'notes': notes.trim().isEmpty ? null : notes.trim(),
+        'latitude': lat,
+        'longitude': lng,
       },
     };
     if (id == null) {
@@ -281,6 +353,7 @@ class _CatalogEditorState extends State<_CatalogEditor> {
           dateButton(false),
           if (end != null)
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: context.c.danger),
               onPressed: () => setState(() => end = null),
               child: const Text('Bitiş tarihini kaldır'),
             ),
@@ -296,13 +369,50 @@ class _CatalogEditorState extends State<_CatalogEditor> {
         ] else ...[
           TextFormField(
             initialValue: url,
-            onChanged: (s) => url = s,
+            onChanged: _onUrlChanged,
             keyboardType: TextInputType.url,
             autocorrect: false,
             decoration: const InputDecoration(
               labelText: 'Harita bağlantısı',
               hintText: 'https://',
             ),
+          ),
+          _gap,
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _latCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    signed: true,
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Enlem (isteğe bağlı)',
+                    hintText: '40.98',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _lngCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    signed: true,
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Boylam (isteğe bağlı)',
+                    hintText: '29.06',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Hava durumu tahmini için Google Haritalar bağlantısından otomatik alınır.',
+            style: TextStyle(color: context.c.secondary, fontSize: 12),
           ),
           _gap,
           TextFormField(

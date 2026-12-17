@@ -1,5 +1,4 @@
 import 'package:abonman/core.dart';
-import 'package:intl/intl.dart' show NumberFormat;
 
 import 'data.dart';
 import 'player.dart';
@@ -22,6 +21,49 @@ class _RosterPageState extends State<RosterPage> {
     super.dispose();
   }
 
+  void _showColumnHelp(BuildContext context, {required bool showAverage}) {
+    final c = context.c;
+    sheet<void>(
+      context,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionTitle('Kadro göstergeleri'),
+          const SizedBox(height: 14),
+          const Text(
+            'Son 3 maç',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'En yeni maç sağda görünür. G galibiyet, B beraberlik, M mağlubiyet.',
+            style: TextStyle(color: c.secondary),
+          ),
+          const SizedBox(height: 10),
+          const ResultMarks(['G', 'B', 'M']),
+          if (showAverage) ...[
+            const Divider(height: 28),
+            const Text(
+              'Ort. / 10',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Son üç maçta açıklanan oyuncu puanlarının 10 üzerinden ortalaması. Kaleciler puanlanmaz.',
+              style: TextStyle(color: c.secondary),
+            ),
+          ],
+          const SizedBox(height: 16),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Anladım'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final club = context.club, c = context.c;
@@ -29,6 +71,7 @@ class _RosterPageState extends State<RosterPage> {
     final selected = !showAverage && sort == 'avg_rating' ? 'wins' : sort;
     return GroupData<List<Json>>(
       load: fetchRosterForm,
+      loadingKind: LoadingKind.roster,
       builder: (players, refresh) {
         final guests = players.where((p) => p['is_guest'] == true).length;
         final fields = switch (selected) {
@@ -75,20 +118,26 @@ class _RosterPageState extends State<RosterPage> {
                   gap,
                   PlayerSearch(search, () => setState(() {})),
                   const SizedBox(height: 6),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final entry in {'': 'Tümü', ...positions}.entries)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: QuickFilter(
-                              entry.value,
-                              entry.key == position,
-                              () => setState(() => position = entry.key),
+                  ChipStripFade(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.only(right: 20),
+                      child: Row(
+                        children: [
+                          for (final entry in {
+                            '': 'Tümü',
+                            ...positions,
+                          }.entries)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: QuickFilter(
+                                entry.value,
+                                entry.key == position,
+                                () => setState(() => position = entry.key),
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -101,7 +150,35 @@ class _RosterPageState extends State<RosterPage> {
                             style: detailText(context),
                           ),
                         ),
-                        _FormColumns(showAverage: showAverage),
+                        Semantics(
+                          button: true,
+                          label: 'Kadro sütun açıklamaları',
+                          child: InkWell(
+                            onTap: () => _showColumnHelp(
+                              context,
+                              showAverage: showAverage,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 4,
+                                horizontal: 2,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    LucideIcons.info,
+                                    size: 14,
+                                    color: c.muted,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  _FormColumns(showAverage: showAverage),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   const SizedBox(height: 8),
@@ -129,6 +206,23 @@ class _RosterPageState extends State<RosterPage> {
             }
             final row = rows[index - 1];
             final self = row['member_id'] == club.memberId;
+            final badge = row.rolePill;
+            final form = row['recent_form'] as List? ?? const [];
+            final winStreak = (row['current_win_streak'] as num?)?.toInt() ?? 0;
+            final attendanceStreak =
+                (row['current_attendance_streak'] as num?)?.toInt() ?? 0;
+            final hotWin =
+                winStreak >= 3 ||
+                (form.length >= 3 && form.every((r) => r == 'G'));
+            final hotAttendance = attendanceStreak >= 5;
+            final textScale = (MediaQuery.textScalerOf(context).scale(13) / 13)
+                .clamp(1.0, double.infinity);
+            final compact =
+                MediaQuery.sizeOf(context).width < 340 || textScale > 1.2;
+            final subtitle = [
+              if (row.rosterSubtitle.isNotEmpty) row.rosterSubtitle,
+              if (compact && badge != null) badge,
+            ].join(' · ');
             return Column(
               children: [
                 const Divider(height: 1),
@@ -140,13 +234,14 @@ class _RosterPageState extends State<RosterPage> {
                       context,
                       PlayerPage(
                         row['member_id'],
+                        initialName: row.name,
                         onUpdate: () => changed = true,
                       ),
                     );
                     if (changed && mounted) await refresh();
                   },
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Row(
                       children: [
                         PersonAvatar(
@@ -159,18 +254,62 @@ class _RosterPageState extends State<RosterPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                row.name + (self ? ' · Sen' : ''),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: self ? c.accent : c.ink,
-                                ),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      row.name + (self ? ' · Sen' : ''),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                        color: self ? c.accent : c.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  if (!compact && hotWin) ...[
+                                    const SizedBox(width: 5),
+                                    Tooltip(
+                                      message: winStreak >= 3
+                                          ? '$winStreak maç galibiyet serisi'
+                                          : 'Son 3 maç galibiyet',
+                                      child: Icon(
+                                        LucideIcons.flame,
+                                        size: 14,
+                                        color: c.success,
+                                      ),
+                                    ),
+                                  ] else if (!compact && hotAttendance) ...[
+                                    const SizedBox(width: 5),
+                                    Tooltip(
+                                      message:
+                                          '$attendanceStreak maç katılım serisi',
+                                      child: Icon(
+                                        LucideIcons.calendarCheck,
+                                        size: 14,
+                                        color: c.accent,
+                                      ),
+                                    ),
+                                  ],
+                                  if (!compact && badge != null) ...[
+                                    const SizedBox(width: 6),
+                                    _RolePill(
+                                      badge,
+                                      accent:
+                                          row['role'] == 'owner' ||
+                                          row['role'] == 'admin',
+                                    ),
+                                  ],
+                                ],
                               ),
                               const SizedBox(height: 3),
-                              Text(row.identity, style: detailText(context)),
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: detailText(context),
+                              ),
                             ],
                           ),
                         ),
@@ -189,8 +328,37 @@ class _RosterPageState extends State<RosterPage> {
   }
 }
 
+class _RolePill extends StatelessWidget {
+  const _RolePill(this.label, {required this.accent});
+  final String label;
+  final bool accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: accent ? c.tint(c.accent) : c.field,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: accent ? c.accent.withValues(alpha: 0.3) : c.line,
+        ),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: accent ? c.accent : c.secondary,
+        ),
+      ),
+    );
+  }
+}
+
 class _FormColumns extends StatelessWidget {
-  static final _averageFormat = NumberFormat('0.00', 'tr_TR');
   const _FormColumns({required this.showAverage, this.player});
   final bool showAverage;
   final Json? player;
@@ -209,25 +377,18 @@ class _FormColumns extends StatelessWidget {
     );
     final stacked = MediaQuery.sizeOf(context).width < 340 || scale > 1.2;
     final results = header
-        ? Tooltip(
-            message:
-                'En yeni maç sağda. G galibiyet, B beraberlik, M mağlubiyet.',
-            child: Text('Son 3 maç', style: detail),
-          )
+        ? Text('Son 3 maç', style: detail)
         : form.isEmpty
         ? Text('Maç yok', style: detail)
         : ResultMarks(form, cellWidth: 22 * scale);
     final score = header
-        ? Tooltip(
-            message: 'Son üç maçın açıklanan puanlarının ortalaması',
-            child: Text('Ort. / 5', style: detail),
-          )
+        ? Text('Ort. / 10', style: detail)
         : Text(
-            average == null ? '—' : _averageFormat.format(average),
+            ratingFixed(average),
             maxLines: 1,
             semanticsLabel: average == null
                 ? 'Puan yok'
-                : 'Ortalama ${rating(average)}',
+                : 'Ortalama ${ratingFixed(average)} / 10',
             style: board(
               23,
               color: average == null ? context.c.muted : context.c.ink,
@@ -247,7 +408,7 @@ class _FormColumns extends StatelessWidget {
           child: Align(alignment: Alignment.centerRight, child: results),
         ),
         SizedBox(
-          width: 56 * scale,
+          width: 60 * scale,
           child: Align(
             alignment: Alignment.centerRight,
             child: FittedBox(fit: BoxFit.scaleDown, child: score),

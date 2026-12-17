@@ -1,4 +1,6 @@
 import 'package:abonman/core.dart';
+import 'package:abonman/game/game.dart' show openBatchAttendanceSheet;
+import 'package:abonman/people/data.dart' show searchKey;
 
 import 'fixture.dart';
 import 'live.dart';
@@ -19,11 +21,12 @@ Future<void> _log(Club club, String id, String type, String message) async {
   }
 }
 
-Future<void> _update(Fixture fixture, Json changes) async {
+Future<void> _update(Fixture fixture, String groupId, Json changes) async {
   final result = await db
       .from('matches')
       .update(changes)
       .eq('id', fixture.id)
+      .eq('group_id', groupId)
       .eq('updated_at', fixture.row['updated_at'])
       .select('id')
       .maybeSingle();
@@ -52,6 +55,12 @@ class ManageMenu extends StatelessWidget {
           ),
           const PopupMenuItem(value: 'edit', child: Text('Maçı düzenle')),
         ],
+        if (m.status != 'cancelled' &&
+            (m.main.isNotEmpty || m.withStatus('no_show').isNotEmpty))
+          const PopupMenuItem(
+            value: 'attendance',
+            child: Text('Katılımı düzenle'),
+          ),
         if (m.status != 'open' && m.status != 'completed')
           const PopupMenuItem(value: 'open', child: Text('Kayıtları aç')),
         if (!m.terminal && m.status != 'locked')
@@ -74,7 +83,7 @@ class ManageMenu extends StatelessWidget {
   }
 
   Future<void> handle(BuildContext context, String action) async {
-    final club = context.club;
+    final club = context.clubRead;
     try {
       if (action == 'add') {
         await addPlayer(context, m, refresh);
@@ -82,6 +91,12 @@ class ManageMenu extends StatelessWidget {
       }
       if (action == 'edit') {
         if (await editMatch(context, source: m) != null) await refresh();
+        return;
+      }
+      if (action == 'attendance') {
+        if (await openBatchAttendanceSheet(context, m.row, m.roster)) {
+          await refresh();
+        }
         return;
       }
       if (action == 'delete') {
@@ -98,6 +113,7 @@ class ManageMenu extends StatelessWidget {
             .from('matches')
             .delete()
             .eq('id', m.id)
+            .eq('group_id', club.id)
             .eq('updated_at', m.row['updated_at'])
             .select('id')
             .maybeSingle();
@@ -135,7 +151,7 @@ class ManageMenu extends StatelessWidget {
       )) {
         return;
       }
-      await _update(m, {
+      await _update(m, club.id, {
         'status': action,
         if (action == 'open' && m.opens.isAfter(DateTime.now()))
           'signup_opens_at': DateTime.now().toUtc().toIso8601String(),
@@ -190,11 +206,25 @@ Future<void> removePlayer(
 Future<void> addPlayer(BuildContext context, Fixture m, Refresh refresh) async {
   final result = await sheet<Json>(context, _AddPlayer(m));
   if (context.mounted && result != null) {
+    final mainCount = (result['added_main'] as int?) ?? 0;
+    final waitCount = (result['added_waitlist'] as int?) ?? 0;
+    final failedCount = (result['failed'] as int?) ?? 0;
+    final total = mainCount + waitCount;
+    final String msg;
+    if (total == 1) {
+      msg = mainCount == 1
+          ? 'Oyuncu asil kadroya eklendi.'
+          : 'Oyuncu yedek sırasına eklendi (#${result['last_position']}).';
+    } else if (mainCount > 0 && waitCount > 0) {
+      msg = '$mainCount oyuncu asil kadroya, $waitCount oyuncu yedeğe eklendi.';
+    } else if (mainCount > 0) {
+      msg = '$mainCount oyuncu asil kadroya eklendi.';
+    } else {
+      msg = '$waitCount oyuncu yedek sırasına eklendi.';
+    }
     toast(
       context,
-      result['status'] == 'main'
-          ? 'Oyuncu asil kadroya eklendi.'
-          : 'Oyuncu yedek sırasına eklendi (#${result['waitlist_position']}).',
+      failedCount > 0 ? '$msg ($failedCount kişi eklenemedi.)' : msg,
     );
     await refresh();
   }
@@ -209,9 +239,14 @@ class _AddPlayer extends StatefulWidget {
 
 class _AddPlayerState extends State<_AddPlayer> {
   late Future<List<Json>> members;
-  String? selected;
+  final Set<String> selected = {};
   bool guest = false, gk = false;
   String position = 'ORT', query = '', name = '';
+
+  late final Set<String> _declinedIds = {
+    for (final r in widget.m.withStatus('declined'))
+      if (r['member_id'] is String) r['member_id'] as String,
+  };
 
   @override
   void initState() {
@@ -236,31 +271,83 @@ class _AddPlayerState extends State<_AddPlayer> {
   }
 
   Future<void> submit() async {
-    if (guest && name.trim().length < 2) {
-      throw const FormatException('Misafir adı en az iki karakter olmalı.');
-    }
-    final m = widget.m;
-    final Json result = await db.rpc(
-      guest ? 'rpc_add_guest_to_match' : 'rpc_join_match',
-      params: {
-        'p_match_id': m.id,
-        'p_slot_type': gk ? 'gk' : 'outfield',
-        if (guest) ...{
+    if (guest) {
+      if (name.trim().length < 2) {
+        throw const FormatException('Misafir adı en az iki karakter olmalı.');
+      }
+      final m = widget.m;
+      final Json result = await db.rpc(
+        'rpc_add_guest_to_match',
+        params: {
+          'p_match_id': m.id,
+          'p_slot_type': gk ? 'gk' : 'outfield',
           'p_group_id': m.row['group_id'],
           'p_name': name.trim(),
           'p_position': position,
-        } else
-          'p_target_member_id': selected,
-      },
-    );
-    if (mounted) Navigator.pop(context, result);
-  }
+        },
+      );
+      if (mounted) {
+        Navigator.pop(context, <String, dynamic>{
+          'added_main': result['status'] == 'main' ? 1 : 0,
+          'added_waitlist': result['status'] == 'waitlist' ? 1 : 0,
+          'last_position': result['waitlist_position'],
+          'failed': 0,
+        });
+      }
+      return;
+    }
 
-  String fold(String text) =>
-      text.toLowerCase().replaceAll('ı', 'i').replaceAll('İ', 'i');
+    if (selected.isEmpty) return;
+    final m = widget.m;
+    var addedMain = 0;
+    var addedWaitlist = 0;
+    var failed = 0;
+    int? lastPos;
+    Object? firstError;
+    for (final memberId in selected.toList()) {
+      try {
+        final Json result = await db.rpc(
+          'rpc_join_match',
+          params: {
+            'p_match_id': m.id,
+            'p_slot_type': gk ? 'gk' : 'outfield',
+            'p_target_member_id': memberId,
+          },
+        );
+        if (result['status'] == 'main') {
+          addedMain++;
+        } else {
+          addedWaitlist++;
+          lastPos = result['waitlist_position'] as int?;
+        }
+      } catch (e) {
+        failed++;
+        firstError ??= e;
+      }
+    }
+    if (addedMain + addedWaitlist == 0 && firstError != null) {
+      throw firstError;
+    }
+    if (mounted) {
+      Navigator.pop(context, <String, dynamic>{
+        'added_main': addedMain,
+        'added_waitlist': addedWaitlist,
+        'last_position': lastPos,
+        'failed': failed,
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
+    final buttonLabel = guest
+        ? (widget.m.slotFull(gk) ? 'Yedek sırasına ekle' : 'Kadroya ekle')
+        : selected.length > 1
+        ? 'Seçilenleri ekle (${selected.length})'
+        : widget.m.slotFull(gk)
+        ? 'Yedek sırasına ekle'
+        : 'Kadroya ekle';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -306,13 +393,10 @@ class _AddPlayerState extends State<_AddPlayer> {
               prefixIcon: Icon(LucideIcons.search),
               hintText: 'İsim veya kullanıcı adı ara',
             ),
-            onChanged: (s) => setState(() {
-              query = s;
-              selected = null;
-            }),
+            onChanged: (s) => setState(() => query = s),
           ),
           SizedBox(
-            height: MediaQuery.sizeOf(context).height * .3,
+            height: MediaQuery.sizeOf(context).height * .32,
             child: FutureBuilder<List<Json>>(
               future: members,
               builder: (context, snapshot) {
@@ -329,11 +413,12 @@ class _AddPlayerState extends State<_AddPlayer> {
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
+                final needle = searchKey(query);
                 final rows = snapshot.data!
                     .where(
-                      (r) => fold(
+                      (r) => searchKey(
                         "${playerName(r)} ${r['profiles']?['username'] ?? ''}",
-                      ).contains(fold(query.trim())),
+                      ).contains(needle),
                     )
                     .toList();
                 if (rows.isEmpty) {
@@ -344,24 +429,82 @@ class _AddPlayerState extends State<_AddPlayer> {
                 return ListView.builder(
                   itemCount: rows.length,
                   itemBuilder: (context, i) {
-                    final row = rows[i], name = playerName(row);
+                    final row = rows[i];
+                    final id = row['id'] as String;
+                    final name = playerName(row);
                     final username = row['profiles']?['username'];
+                    final isSelected = selected.contains(id);
+                    final declined = _declinedIds.contains(id);
+                    final subtitleParts = <String>[
+                      if (row['is_guest'] == true)
+                        'Misafir'
+                      else if (username != null)
+                        '@$username',
+                    ];
                     return ListTile(
+                      selected: isSelected,
+                      selectedColor: c.accent,
+                      selectedTileColor: c.tint(c.accent),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                       leading: PersonAvatar(
                         name,
                         url: row['profiles']?['avatar_url'],
                         size: 34,
                       ),
-                      title: Text(name),
-                      subtitle: row['is_guest'] == true
-                          ? const Text('Misafir')
-                          : username == null
+                      title: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (declined) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: c.tint(c.warning),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: c.warning.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Text(
+                                'Gelemiyorum dedi',
+                                style: TextStyle(
+                                  color: c.warning,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      subtitle: subtitleParts.isEmpty
                           ? null
-                          : Text('@$username'),
-                      trailing: selected == row['id']
-                          ? Icon(LucideIcons.check, color: context.c.accent)
-                          : null,
-                      onTap: () => setState(() => selected = row['id']),
+                          : Text(subtitleParts.join(' · ')),
+                      trailing: Icon(
+                        isSelected
+                            ? LucideIcons.circleCheck
+                            : LucideIcons.circle,
+                        size: 20,
+                        color: isSelected ? c.accent : c.muted,
+                      ),
+                      onTap: () => setState(() {
+                        if (isSelected) {
+                          selected.remove(id);
+                        } else {
+                          selected.add(id);
+                        }
+                      }),
                     );
                   },
                 );
@@ -378,8 +521,8 @@ class _AddPlayerState extends State<_AddPlayer> {
           ),
         const SizedBox(height: 16),
         ActionButton(
-          widget.m.slotFull(gk) ? 'Yedek sırasına ekle' : 'Kadroya ekle',
-          onPressed: guest || selected != null ? submit : null,
+          buttonLabel,
+          onPressed: guest || selected.isNotEmpty ? submit : null,
         ),
       ],
     );

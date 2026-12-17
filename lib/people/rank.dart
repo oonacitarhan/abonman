@@ -24,7 +24,7 @@ enum TableKind {
       if (assists) 'assists': 'Asist',
       'rate': 'Maç başına',
     },
-    voting => {'avg_rating': 'Ortalama puan', 'mvps': 'Maçın oyuncusu'},
+    voting => {'avg_rating': 'Puan / 10', 'mvps': 'Maçın oyuncusu'},
     pair => {
       'win_rate': 'Galibiyet oranı',
       'wins': 'Galibiyet',

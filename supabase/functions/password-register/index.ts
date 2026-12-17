@@ -2,6 +2,7 @@ import {
   admin,
   clientForRequest,
   guard,
+  readJsonBody,
   replyError,
   serve,
   unavailable,
@@ -34,6 +35,8 @@ const signupSchema = z.object({
   inviteCode: z.string().trim().toUpperCase().max(64).default(""),
 }).refine((input) => Boolean(input.username || input.email), {
   message: "Kullanıcı adı veya e-posta adresinden en az birini gir.",
+}).refine((input) => !(input.groupName && input.inviteCode), {
+  message: "Aynı anda hem yeni grup kurup hem davet kodu kullanamazsın.",
 });
 
 const denied = () => replyError("Kayıt isteği doğrulanamadı.", 403);
@@ -41,7 +44,11 @@ const denied = () => replyError("Kayıt isteği doğrulanamadı.", 403);
 serve(async (request) => {
   const blocked = await guard(request, "register");
   if (blocked) return blocked;
-  const parsed = signupSchema.safeParse(await request.json().catch(() => null));
+
+  const rawBody = await readJsonBody(request);
+  if (!rawBody.ok) return rawBody.response;
+
+  const parsed = signupSchema.safeParse(rawBody.data);
   if (!parsed.success) {
     return replyError(
       parsed.error.issues[0]?.message ?? "Form bilgilerini kontrol et.",
@@ -104,11 +111,14 @@ serve(async (request) => {
     return unavailable();
   }
 
+  const cleanupAccount = () =>
+    admin.auth.admin.deleteUser(account.user.id).catch(() => {});
+
   const client = clientForRequest();
   const { data: signedIn, error: signInError } = await client.auth
     .signInWithPassword({ email: authEmail, password });
   if (signInError || !signedIn.session) {
-    await admin.auth.admin.deleteUser(account.user.id);
+    await cleanupAccount();
     return unavailable();
   }
 
@@ -116,9 +126,12 @@ serve(async (request) => {
     // The profile trigger skips a username taken after the check above.
     const { data: profile, error } = await admin.from("profiles")
       .select("username").eq("id", account.user.id).maybeSingle();
-    if (error) return unavailable();
+    if (error) {
+      await cleanupAccount();
+      return unavailable();
+    }
     if (profile?.username !== username) {
-      await admin.auth.admin.deleteUser(account.user.id);
+      await cleanupAccount();
       return replyError("Bu kullanıcı adı zaten kullanılıyor.", 409);
     }
   }
@@ -133,9 +146,9 @@ serve(async (request) => {
     })
     : { data: { status: "no_group" }, error: null };
   if (joinError || !membership) {
+    // Always remove the newly created auth.users row on any post-creation failure.
+    await cleanupAccount();
     if (joinError?.code === "P0001" || joinError?.code === "23505") {
-      // The database rejected the join transaction, so only the new account needs cleanup.
-      await admin.auth.admin.deleteUser(account.user.id);
       return joinError.message.toLocaleLowerCase("tr-TR").includes(
           "kullanıcı adı",
         )

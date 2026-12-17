@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:abonman/core.dart';
 import 'package:abonman/management/groups.dart';
+import 'package:abonman/people/people.dart';
 import 'package:abonman/settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' show Response;
@@ -141,10 +142,61 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  Future<void> openProfile(
+    WidgetTester tester,
+    String role, {
+    String title = name,
+  }) async {
+    final club = Club(
+      group: {'id': 'first', 'name': title},
+      member: {'id': 'm', 'role': role},
+      profile: {'display_name': 'Deniz'},
+      reload: () async {},
+    );
+    await tester.pumpWidget(
+      Preferences(
+        groups: [
+          club.group,
+          {'id': 'other', 'name': 'Pazar Sabahı'},
+        ],
+        select: (id) async {
+          selected = id;
+        },
+        refresh: () async {
+          refreshes++;
+        },
+        afterDeparture: (id) async {
+          removed = id;
+        },
+        theme: (_) {},
+        child: ClubScope(
+          club: club,
+          child: MaterialApp(
+            theme: abonmanTheme(Brightness.dark),
+            home: const Scaffold(body: ProfilePage()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('GroupPicker stays clean without destructive group actions', (
+    tester,
+  ) async {
+    await open(tester, 'owner');
+    expect(find.text('Kurucu'), findsOneWidget);
+    expect(find.text('Gruba katıl'), findsOneWidget);
+    expect(find.text('Yeni grup kur'), findsOneWidget);
+    expect(find.text('Gruptan ayrıl'), findsNothing);
+    expect(find.text('Grubu sil'), findsNothing);
+    expect(find.text('Kuruculuğu devret'), findsNothing);
+  });
+
   testWidgets('a failed departure keeps the current group and permits retry', (
     tester,
   ) async {
-    await open(tester, 'admin');
+    await openProfile(tester, 'admin');
     expect(find.text('Grubu sil'), findsNothing);
     await tap(tester, 'Gruptan ayrıl');
     expect(find.text('Yönetici yetkin sona erecek.'), findsOneWidget);
@@ -164,8 +216,9 @@ void main() {
   testWidgets(
     'only the owner sees deletion and must type the current group name',
     (tester) async {
-      await open(tester, 'owner');
+      await openProfile(tester, 'owner');
       expect(find.text('Gruptan ayrıl'), findsNothing);
+      await tester.ensureVisible(find.text('Kuruculuğu devret'));
       expect(find.text('Kuruculuğu devret'), findsOneWidget);
       await tap(tester, 'Grubu sil');
       final confirm = find.widgetWithText(FilledButton, 'Grubu sil');

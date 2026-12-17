@@ -1,13 +1,20 @@
 import 'package:abonman/core.dart';
 import 'package:abonman/game/game.dart';
+import 'package:abonman/locker/locker.dart' show LockerPage;
 import 'package:abonman/people/people.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import 'carpool.dart';
+import 'fee_ledger.dart';
 import 'fixture.dart';
 import 'live.dart';
 import 'management.dart';
+import 'missions.dart';
+import 'polls.dart';
 import 'registration.dart';
 
-const _details = '*,venues(name,maps_url),seasons(name)';
+const _details =
+    '*,venues(name,maps_url,notes,latitude,longitude),seasons(name)';
 const _member =
     'group_members(id,user_id,is_guest,guest_name,guest_position,profiles(display_name,avatar_url,primary_position,secondary_position,positions,username,shirt_number))';
 const _roster = 'match_registrations(*,waitlist_position,$_member)';
@@ -21,6 +28,7 @@ class MatchesPage extends StatelessWidget {
     return LiveMatches<List<List<Json>>>(
       key: ValueKey(groupId),
       groupId: groupId,
+      loadingKind: LoadingKind.matches,
       read: () {
         final cutoff = DateTime.now()
             .toUtc()
@@ -30,7 +38,7 @@ class MatchesPage extends StatelessWidget {
           db
               .from('matches')
               .select(
-                '$_details,match_registrations(member_id,status,slot_type,queue_order,waitlist_position,group_members(guest_name,is_guest,profiles(display_name,avatar_url)))',
+                '$_details,match_registrations(member_id,status,slot_type,team,queue_order,waitlist_position,fee_paid,fee_paid_at,group_members(guest_name,is_guest,profiles(display_name,avatar_url)))',
               )
               .eq('group_id', groupId)
               .gte('kickoff_at', cutoff)
@@ -70,6 +78,15 @@ class MatchList extends StatelessWidget {
   final List<Json> recent;
   final Refresh refresh;
 
+  DateTime _nextRepeatKickoff(Fixture latest) {
+    final now = DateTime.now().toUtc();
+    var next = latest.kickoff;
+    do {
+      next = next.add(const Duration(days: 7));
+    } while (!next.isAfter(now));
+    return next;
+  }
+
   @override
   Widget build(BuildContext context) {
     final club = context.club;
@@ -78,11 +95,19 @@ class MatchList extends StatelessWidget {
     final latest =
         matches.lastOrNull ??
         history.where((m) => m.status != 'cancelled').firstOrNull;
-    Future<void> create([Fixture? previous]) async {
+    Future<void> create([
+      Fixture? previous,
+      DateTime? initialKickoff,
+      String? initialVenueId,
+      String? initialTitle,
+    ]) async {
       final id = await editMatch(
         context,
         source: previous,
         repeat: previous != null,
+        initialKickoff: initialKickoff,
+        initialVenueId: initialVenueId,
+        initialTitle: initialTitle,
       );
       if (context.mounted && id != null) {
         await push(context, MatchPage(id));
@@ -97,15 +122,51 @@ class MatchList extends StatelessWidget {
         children: [
           PageHead(
             'Maçlar',
-            trailing: club.isAdmin
-                ? IconButton.filledTonal(
-                    tooltip: 'Yeni maç',
-                    onPressed: create,
-                    icon: const Icon(LucideIcons.plus),
+            trailing:
+                (club.settings['feature_toggles']?['minigames'] != false ||
+                    club.isAdmin)
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (club.settings['feature_toggles']?['minigames'] !=
+                          false)
+                        IconButton(
+                          tooltip: 'Soyunma Odası',
+                          onPressed: () => push(context, const LockerPage()),
+                          icon: const Icon(LucideIcons.gamepad2, size: 20),
+                        ),
+                      if (club.isAdmin) ...[
+                        IconButton(
+                          tooltip: 'Saat anketi aç',
+                          onPressed: () async {
+                            if (await openCreatePollSheet(context, club.id)) {
+                              await refresh();
+                            }
+                          },
+                          icon: const Icon(LucideIcons.listChecks, size: 20),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton.filledTonal(
+                          tooltip: 'Yeni maç',
+                          onPressed: create,
+                          icon: const Icon(LucideIcons.plus),
+                        ),
+                      ],
+                    ],
                   )
                 : null,
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+          PollsStrip(
+            groupId: club.id,
+            reloadToken: upcoming.length + recent.length,
+            onCreateMatchFromOption: (kickoff, venueId, title) => editMatch(
+              context,
+              initialKickoff: kickoff,
+              initialVenueId: venueId,
+              initialTitle: title,
+            ),
+          ),
           if (matches.isNotEmpty)
             MatchCard(
               matches.first,
@@ -125,10 +186,13 @@ class MatchList extends StatelessWidget {
                   : null,
             ),
           if (club.isAdmin && latest != null)
-            TextButton.icon(
-              onPressed: () => create(latest),
-              icon: const Icon(LucideIcons.repeat, size: 17),
-              label: const Text('Sonraki haftayı aç'),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: TextButton.icon(
+                onPressed: () => create(latest),
+                icon: const Icon(LucideIcons.repeat, size: 17),
+                label: Text(repeatDateButtonLabel(_nextRepeatKickoff(latest))),
+              ),
             ),
           if (matches.length > 1) ...[
             const SizedBox(height: 24),
@@ -234,7 +298,10 @@ class _MatchRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             if (scored)
-              Text("${row['score_a']} – ${row['score_b']}", style: board(24))
+              Text(
+                "${row['score_a'] ?? '–'} – ${row['score_b'] ?? '–'}",
+                style: board(24),
+              )
             else if (!m.terminal && m.kickoff.isAfter(DateTime.now()))
               Text(
                 '${m.main.length}/${m.capacity}',
@@ -259,6 +326,7 @@ class MatchPage extends StatelessWidget {
       key: ValueKey('$groupId-$matchId'),
       matchId: matchId,
       groupId: groupId,
+      loadingKind: LoadingKind.matches,
       read: () => db
           .from('matches')
           .select(
@@ -305,10 +373,9 @@ class MatchPage extends StatelessWidget {
               ),
               actions: [
                 IconButton(
-                  tooltip: 'Kadroyu paylaş',
+                  tooltip: 'Maçı paylaş',
                   icon: const Icon(LucideIcons.share2),
-                  onPressed: () =>
-                      shareText(context, m.shareMessage(includeRoster: true)),
+                  onPressed: () => openMatchShareSheet(context, m),
                 ),
                 if (context.club.isAdmin) ManageMenu(m, refresh: refresh),
               ],
@@ -325,12 +392,25 @@ class MatchPage extends StatelessWidget {
               ),
             ),
             body: SafeArea(
-              child: TabBarView(
-                children: [
-                  _Roster(m, refresh: refresh),
-                  TeamsTab(match: m.row, roster: m.roster, refresh: refresh),
-                  PostGameTab(match: m.row, roster: m.roster, refresh: refresh),
-                ],
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: TabBarView(
+                    children: [
+                      _Roster(m, refresh: refresh),
+                      TeamsTab(
+                        match: m.row,
+                        roster: m.roster,
+                        refresh: refresh,
+                      ),
+                      PostGameTab(
+                        match: m.row,
+                        roster: m.roster,
+                        refresh: refresh,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -347,7 +427,20 @@ class _Roster extends StatelessWidget {
   final Refresh refresh;
   @override
   Widget build(BuildContext context) {
-    final admin = context.club.isAdmin && !m.terminal;
+    final c = context.c;
+    final club = context.club;
+    final statusNow = m.stateAt(DateTime.now());
+    final admin = club.isAdmin && !m.terminal;
+    final showSilentNudge =
+        club.isAdmin && statusNow == 'open' && m.main.length < m.capacity;
+    final showCarpool = ['open', 'teams_ready', 'locked'].contains(statusNow);
+    final showMission =
+        club.settings['feature_toggles']?['minigames'] != false &&
+        m.status == 'teams_ready' &&
+        m.registration(club.memberId)?['status'] == 'main';
+    final showFeeLedger =
+        club.settings['feature_toggles']?['fee_ledger'] == true &&
+        m.status != 'cancelled';
     final logs = (m.row['match_activity_log'] as List).cast<Json>();
     return RefreshIndicator(
       onRefresh: refresh,
@@ -356,6 +449,18 @@ class _Roster extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
           MatchCard(m, refresh: refresh),
+          if (showMission) ...[
+            const SizedBox(height: 14),
+            SecretMissionCard(fixture: m),
+          ],
+          if (showCarpool) ...[
+            const SizedBox(height: 14),
+            CarpoolPanel(fixture: m),
+          ],
+          if (showFeeLedger) ...[
+            const SizedBox(height: 14),
+            FeeLedgerPanel(fixture: m, refresh: refresh),
+          ],
           for (final (heading, status) in [
             ('Asil kadro', 'main'),
             ('Yedekler', 'waitlist'),
@@ -374,10 +479,21 @@ class _Roster extends StatelessWidget {
                       )
                     : null,
               ),
+              if (status == 'waitlist' && m.hasQuota)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 4),
+                  child: Text(
+                    'Kaleci kontenjanı açıkken kaleciler kaleci yerine, saha oyuncuları saha yerine sırayla geçer.',
+                    style: TextStyle(color: c.secondary, fontSize: 13),
+                  ),
+                ),
               if (status == 'main' && m.main.isEmpty)
-                Text(
-                  'Henüz kimse kadroya katılmadı.',
-                  style: TextStyle(color: context.c.secondary),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Henüz kimse kadroya katılmadı.',
+                    style: TextStyle(color: c.secondary),
+                  ),
                 ),
               for (final (i, r) in m.withStatus(status).indexed)
                 _PlayerLine(
@@ -389,6 +505,10 @@ class _Roster extends StatelessWidget {
                       : null,
                 ),
             ],
+          if (showSilentNudge) ...[
+            const SizedBox(height: 22),
+            _SilentRegularsButton(m, refresh: refresh),
+          ],
           if (logs.isNotEmpty) ...[
             const SizedBox(height: 24),
             ExpansionTile(
@@ -411,10 +531,7 @@ class _Roster extends StatelessWidget {
                             DateTime.parse(log['created_at']),
                             'd MMM HH:mm',
                           ),
-                          style: TextStyle(
-                            color: context.c.secondary,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: c.secondary, fontSize: 13),
                         ),
                       ],
                     ),
@@ -424,6 +541,236 @@ class _Roster extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _SilentRegularsButton extends StatelessWidget {
+  const _SilentRegularsButton(this.m, {required this.refresh});
+  final Fixture m;
+  final Refresh refresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final openSlots = (m.capacity - m.main.length).clamp(0, m.capacity);
+    return Panel(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      onTap: () =>
+          sheet<void>(context, _SilentRegularsSheet(m, refresh: refresh)),
+      child: Row(
+        children: [
+          Icon(LucideIcons.bellRing, size: 19, color: c.accent),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Yanıt vermeyenler',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                ),
+                Text(
+                  'Son $openSlots yer · WhatsApp’ta hatırlat veya hızlı ekle',
+                  style: TextStyle(color: c.secondary, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          Icon(LucideIcons.chevronRight, size: 18, color: c.muted),
+        ],
+      ),
+    );
+  }
+}
+
+class _SilentRegularsSheet extends StatefulWidget {
+  const _SilentRegularsSheet(this.m, {required this.refresh});
+  final Fixture m;
+  final Refresh refresh;
+
+  @override
+  State<_SilentRegularsSheet> createState() => _SilentRegularsSheetState();
+}
+
+class _SilentRegularsSheetState extends State<_SilentRegularsSheet> {
+  late Future<List<Json>> _future;
+  final Set<String> _adding = {};
+  final Set<String> _added = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<List<Json>> _load() async {
+    final rows = await db
+        .from('group_members')
+        .select(
+          'id,user_id,is_guest,guest_name,profiles(display_name,avatar_url,primary_position)',
+        )
+        .eq('group_id', widget.m.row['group_id'])
+        .eq('is_guest', false)
+        .not('user_id', 'is', null)
+        .isFilter('merged_into_member_id', null);
+    final responded = {
+      for (final r in widget.m.roster)
+        if (['main', 'waitlist', 'declined', 'no_show'].contains(r['status']))
+          r['member_id'],
+    };
+    return rows.cast<Json>().where((r) => !responded.contains(r['id'])).toList()
+      ..sort((a, b) => playerName(a).compareTo(playerName(b)));
+  }
+
+  Future<void> _quickAdd(Json member) async {
+    final id = member['id'] as String;
+    if (_adding.contains(id) || _added.contains(id)) return;
+    setState(() => _adding.add(id));
+    try {
+      final isGk =
+          widget.m.hasQuota && member['profiles']?['primary_position'] == 'KL';
+      final Json result = await db.rpc(
+        'rpc_join_match',
+        params: {
+          'p_match_id': widget.m.id,
+          'p_slot_type': isGk ? 'gk' : 'outfield',
+          'p_target_member_id': id,
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _adding.remove(id);
+        _added.add(id);
+      });
+      toast(
+        context,
+        result['status'] == 'main'
+            ? '${playerName(member)} asil kadroya eklendi.'
+            : '${playerName(member)} yedeğe eklendi (#${result['waitlist_position']}).',
+      );
+      await widget.refresh();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _adding.remove(id));
+      toast(context, errorText(e));
+    }
+  }
+
+  String _nudgeMessage(List<Json> silent) {
+    final openSlots = (widget.m.capacity - widget.m.main.length - _added.length)
+        .clamp(0, widget.m.capacity);
+    final names = silent.map(playerName).join(', ');
+    return [
+      '*${widget.m.title}* (${widget.m.date} · ${widget.m.time})',
+      if (openSlots > 0) 'Kadroda son $openSlots yer kaldı!',
+      'Henüz yanıt vermeyenler: $names',
+      'Gelecekseniz uygulamadan katılın:',
+      '${appUrl}mac/${widget.m.id}',
+    ].join('\n');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Yanıt vermeyenler'),
+        const SizedBox(height: 6),
+        Text(
+          'Henüz kadroya katılmayan veya gelemiyorum demeyen grup üyeleri.',
+          style: TextStyle(color: c.secondary, fontSize: 14),
+        ),
+        const SizedBox(height: 12),
+        FutureBuilder<List<Json>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return LoadError(
+                () => setState(() {
+                  _future = _load();
+                }),
+              );
+            }
+            if (!snapshot.hasData) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            final remaining = snapshot.data!
+                .where((r) => !_added.contains(r['id']))
+                .toList();
+            if (remaining.isEmpty) {
+              return const EmptyView(
+                'Herkes yanıt verdi',
+                detail:
+                    'Tüm aktif üyeler kadroya katıldı ya da durumunu bildirdi.',
+              );
+            }
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.38,
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: remaining.length,
+                    itemBuilder: (ctx, i) {
+                      final row = remaining[i];
+                      final id = row['id'] as String;
+                      final name = playerName(row);
+                      final busy = _adding.contains(id);
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: PersonAvatar(
+                          name,
+                          url: row['profiles']?['avatar_url'],
+                          size: 36,
+                        ),
+                        title: Text(name),
+                        trailing: IconButton(
+                          tooltip: 'Kadroya ekle',
+                          onPressed: busy ? null : () => _quickAdd(row),
+                          icon: busy
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Icon(LucideIcons.userPlus, color: c.accent),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+                ActionButton(
+                  'WhatsApp’ta hatırlat',
+                  icon: LucideIcons.copy,
+                  onPressed: () async {
+                    final msg = _nudgeMessage(remaining);
+                    try {
+                      await Clipboard.setData(ClipboardData(text: msg));
+                      if (context.mounted) {
+                        toast(context, 'Hatırlatma mesajı kopyalandı.');
+                      }
+                    } catch (_) {
+                      if (context.mounted) await shareText(context, msg);
+                    }
+                  },
+                ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }
@@ -442,6 +789,8 @@ class _PlayerLine extends StatelessWidget {
     final self = context.club.memberId == r['member_id'];
     final name = playerName(member);
     final position = profile?['primary_position'] ?? member['guest_position'];
+    final isWaitlist = r['status'] == 'waitlist';
+    final waitlistPlace = r['waitlist_position'] as int?;
     final tag = [
       if (r['slot_type'] == 'gk')
         'Kaleci'
@@ -457,6 +806,8 @@ class _PlayerLine extends StatelessWidget {
       if (r['team'] == 'B') m.row['team_b_name'],
       if (r['promoted_at'] != null && r['status'] == 'main') 'Yedekten geçti',
     ].join(' · ');
+    final canAdminRemove =
+        adminRefresh != null && (!self || !m.kickoff.isAfter(DateTime.now()));
     return InkWell(
       onTap: () => push(context, PlayerPage(r['member_id'])),
       child: Container(
@@ -467,11 +818,13 @@ class _PlayerLine extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(
-              width: 34,
+              width: 36,
               child: Text(
-                '$index',
+                isWaitlist && waitlistPlace != null
+                    ? '#$waitlistPlace'
+                    : '$index',
                 style: TextStyle(
-                  color: r['status'] == 'waitlist' ? c.warning : c.secondary,
+                  color: isWaitlist ? c.warning : c.secondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -495,7 +848,7 @@ class _PlayerLine extends StatelessWidget {
                 ],
               ),
             ),
-            if (adminRefresh != null && !self)
+            if (canAdminRemove)
               IconButton(
                 onPressed: () => removePlayer(context, m, r, adminRefresh!),
                 icon: const Icon(LucideIcons.userMinus, size: 18),

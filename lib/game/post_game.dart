@@ -1,5 +1,23 @@
 part of 'game.dart';
 
+/// Opens a batch attendance checklist sheet wired to `rpc_set_match_attendance`.
+/// Returns `true` if at least one player's attendance status was updated.
+Future<bool> openBatchAttendanceSheet(
+  BuildContext context,
+  Json match,
+  List<Json> roster,
+) async {
+  final eligible = roster
+      .where((r) => r['status'] == 'main' || r['status'] == 'no_show')
+      .toList();
+  if (eligible.isEmpty) return false;
+  final changed = await sheet<bool>(
+    context,
+    _BatchAttendanceSheet(match: match, rows: eligible),
+  );
+  return changed == true;
+}
+
 class PostGameTab extends StatefulWidget {
   const PostGameTab({
     super.key,
@@ -23,17 +41,42 @@ class _PostGameTabState extends State<PostGameTab> {
   Json get match => widget.match;
   bool get complete => match['status'] == 'completed';
   bool get editable => context.club.isAdmin && match['status'] != 'cancelled';
-  bool get voting => context.club.settings['feature_toggles']['voting'];
-  bool get assists => context.club.settings['feature_toggles']['assists'];
+  bool get voting =>
+      context.club.settings['feature_toggles']['voting'] != false;
+  bool get assists =>
+      context.club.settings['feature_toggles']['assists'] != false;
   List<Json> get lineup =>
       widget.roster.where((r) => r['status'] == 'main').toList();
   Json get params => {'p_match_id': match['id']};
+
+  String _contentSignature(Json m, List<Json> r) {
+    final players =
+        r
+            .map(
+              (row) =>
+                  "${row['id']}|${row['member_id']}|${row['team']}|${row['status']}|${row['slot_type']}",
+            )
+            .toList()
+          ..sort();
+    return [
+      m['id'],
+      m['status'],
+      m['updated_at'],
+      m['score_a'],
+      m['score_b'],
+      m['voting_closes_at'],
+      m['voting_revealed_at'],
+      m['mvp_member_id'],
+      m['live_started_at'],
+      players.join(','),
+    ].join('::');
+  }
 
   Future<_Report> _fetch() async {
     final (goals, summary) = await (
       db
           .from('match_goals')
-          .select('team,scorer_member_id,assist_member_id')
+          .select('team,scorer_member_id,assist_member_id,minute,created_at')
           .eq('group_id', match['group_id'])
           .eq('match_id', match['id'])
           .order('created_at', ascending: true),
@@ -72,7 +115,8 @@ class _PostGameTabState extends State<PostGameTab> {
   @override
   void didUpdateWidget(PostGameTab oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.match != match || oldWidget.roster != widget.roster) {
+    if (_contentSignature(oldWidget.match, oldWidget.roster) !=
+        _contentSignature(widget.match, widget.roster)) {
       _reload();
     }
   }
@@ -111,127 +155,139 @@ class _PostGameTabState extends State<PostGameTab> {
     }
   }
 
-  Future<void> _editScore(List<Json> goals) async {
-    final match = widget.match;
-    final input = await sheet<_Score>(
-      context,
-      _ScoreEditor(match, goals, voting),
-    );
-    if (input == null || !mounted) return;
-    if (match['updated_at'] != widget.match['updated_at']) {
+  Future<void> _applyScore(
+    Json fixture,
+    _Score input, {
+    bool checkConcurrency = true,
+  }) async {
+    if (checkConcurrency &&
+        fixture['updated_at'] != widget.match['updated_at']) {
       throw const FormatException(
         'Maç bilgileri değişti. Skoru kontrol edip yeniden dene.',
       );
     }
-    final club = context.club;
-    final closes = DateTime.now().toUtc().add(
-      Duration(hours: (club.settings['voting_reveal_hours'] as num).toInt()),
-    );
+    final isCompleted = fixture['status'] == 'completed';
+    if (input.finish || isCompleted) {
+      await db.rpc(
+        'rpc_complete_match',
+        params: {
+          'p_match_id': fixture['id'],
+          'p_score_a': input.a,
+          'p_score_b': input.b,
+          'p_expected_updated_at': checkConcurrency
+              ? fixture['updated_at']
+              : null,
+        },
+      );
+      await _afterWrite(fixture);
+      return;
+    }
+    final club = context.clubRead;
     final score = {'score_a': input.a, 'score_b': input.b};
     final activity = <String, dynamic>{
-      'match_id': match['id'],
-      'group_id': match['group_id'],
+      'match_id': fixture['id'],
+      'group_id': fixture['group_id'],
       'actor_member_id': club.memberId,
-      'event_type': input.finish ? 'match_completed' : 'score_updated',
+      'event_type': 'score_updated',
       'message_tr':
-          "${input.finish ? 'Maç tamamlandı' : 'Skor güncellendi'}: ${_team(match, 'A')} ${input.a} - ${input.b} ${_team(match, 'B')}.",
+          "Skor güncellendi: ${_team(fixture, 'A')} ${input.a} - ${input.b} ${_team(fixture, 'B')}.",
       'metadata': score,
     };
     await db
         .from('matches')
-        .update({
-          ...score,
-          if (input.finish) ...{
-            'status': 'completed',
-            'voting_closes_at': voting ? closes.toIso8601String() : null,
-          },
-        })
-        .eq('group_id', match['group_id'])
-        .eq('id', match['id'])
-        .eq('status', match['status'])
+        .update(score)
+        .eq('group_id', fixture['group_id'])
+        .eq('id', fixture['id'])
+        .eq('status', fixture['status'])
         .select('id')
         .single();
-    await _afterWrite(match, activity: activity);
+    await _afterWrite(fixture, activity: activity);
+  }
+
+  Future<void> _editScore(
+    List<Json> goals, {
+    int? initialA,
+    int? initialB,
+    bool checkConcurrency = true,
+  }) async {
+    final fixture = widget.match;
+    final votingEnabled =
+        context.clubRead.settings['feature_toggles']['voting'] != false;
+    final input = await sheet<_Score>(
+      context,
+      _ScoreEditor(
+        fixture,
+        goals,
+        votingEnabled,
+        initialA: initialA,
+        initialB: initialB,
+      ),
+    );
+    if (input == null || !mounted) return;
+    await _applyScore(fixture, input, checkConcurrency: checkConcurrency);
   }
 
   Future<void> _editTotals(List<Json> goals) async {
     final fixture = match;
-    final changed = await push<bool>(
+    final assistsEnabled =
+        context.clubRead.settings['feature_toggles']['assists'] != false;
+    final result = await push<_TotalsResult>(
       context,
-      _TotalsEditor(fixture, widget.roster, goals, assists),
+      _TotalsEditor(fixture, widget.roster, goals, assistsEnabled),
     );
-    if (changed == true && mounted) await _afterWrite(fixture);
+    if (result == null || !mounted) return;
+    if (result.saved) {
+      await _afterWrite(fixture);
+    }
+    if (result.syncScore && mounted) {
+      await _editScore(
+        goals,
+        initialA: result.scoreA,
+        initialB: result.scoreB,
+        checkConcurrency: !result.saved,
+      );
+    }
   }
 
   Future<void> _attendance() async {
-    final match = widget.match;
-    final row = await sheet<Json>(
+    final fixture = widget.match;
+    final changed = await openBatchAttendanceSheet(
       context,
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SectionTitle('Katılımı düzenle'),
-          _gap,
-          for (final row in widget.roster.where(
-            (r) => r['status'] == 'main' || r['status'] == 'no_show',
-          ))
-            ListTile(
-              onTap: () => Navigator.pop(context, row),
-              title: Text(_name(row)),
-              trailing: Text(
-                row['status'] == 'main' ? 'Oynadı' : 'Gelmedi',
-                style: TextStyle(
-                  color: row['status'] == 'main'
-                      ? context.c.secondary
-                      : context.c.danger,
-                ),
-              ),
-            ),
-        ],
-      ),
+      fixture,
+      widget.roster,
     );
-    if (row == null || !mounted) return;
-    final absent = row['status'] == 'main';
-    final next = absent ? 'no_show' : 'main';
-    final text = absent
-        ? 'gelmedi olarak işaretlendi'
-        : 'tekrar kadroya alındı';
-    final actor = context.club.memberId;
-    if (!await confirm(
-      context,
-      absent ? '${_name(row)} gelmedi mi?' : '${_name(row)} oynadı mı?',
-      'Katılım ve oylama bilgileri güncellenecek. Varsa gol kayıtlarını ayrıca kontrol et.',
-      label: absent ? 'Gelmedi' : 'Oynadı',
-    )) {
-      return;
+    if (changed && mounted) {
+      await _afterWrite(fixture);
     }
-    await db
-        .from('match_registrations')
-        .update({'status': next})
-        .eq('group_id', match['group_id'])
-        .eq('id', row['id'])
-        .eq('match_id', match['id'])
-        .eq('member_id', row['member_id'])
-        .eq('status', row['status'])
-        .select('id')
-        .single();
-    await _afterWrite(
-      match,
-      activity: {
-        'match_id': match['id'],
-        'group_id': match['group_id'],
-        'actor_member_id': actor,
-        'target_member_id': row['member_id'],
-        'event_type': absent ? 'player_no_show' : 'player_restored',
-        'message_tr': '${_name(row)} $text.',
-        'metadata': {'status': next},
-      },
-    );
   }
 
-  Future<void> _vote() async {
-    final me = context.club.memberId;
-    final changed = await openMatchBallot(context, match, me, lineup: lineup);
+  Future<void> _openLiveScore(List<Json> goals) async {
+    final assistsEnabled =
+        context.clubRead.settings['feature_toggles']['assists'] != false;
+    final changed = await push<bool>(
+      context,
+      LiveScorePage(
+        match: match,
+        roster: widget.roster,
+        initialGoals: goals,
+        assistsEnabled: assistsEnabled,
+      ),
+    );
+    if (changed == true && mounted) {
+      widget.refresh();
+      setState(_reload);
+    }
+  }
+
+  Future<void> _vote(List<Json> goals) async {
+    final me = context.clubRead.memberId;
+    final changed = await openMatchBallot(
+      context,
+      match,
+      me,
+      lineup: lineup,
+      goals: goals,
+    );
     if (changed && mounted) {
       setState(_reload);
       widget.refresh();
@@ -283,14 +339,19 @@ class _PostGameTabState extends State<PostGameTab> {
   }
 
   Widget _content(_Report report) {
+    final c = context.c;
     final goals = report.goals, summary = report.summary;
     final players = (summary?['players'] as List? ?? []).cast<Json>();
     final mvp = players.where((p) => p['is_mvp'] == true).firstOrNull;
-    final score = "${match['score_a'] ?? '–'}  :  ${match['score_b'] ?? '–'}";
+    final scoreA = match['score_a'];
+    final scoreB = match['score_b'];
+    final scoreDisplay = "${scoreA ?? '–'} – ${scoreB ?? '–'}";
+    final scorePlain = "${scoreA ?? '–'} - ${scoreB ?? '–'}";
     final names = {
       for (final row in widget.roster) row['member_id']: _name(row),
     };
     final totals = _tallies(goals);
+    final hasGoals = totals.values.any((t) => t.goals > 0 || t.assists > 0);
     final voters = summary?['voters_count'] ?? 0;
     final eligible = summary?['eligible_voters_count'] ?? 0;
     final canVote =
@@ -299,6 +360,24 @@ class _PostGameTabState extends State<PostGameTab> {
         lineup.any((r) => r['member_id'] == context.club.memberId);
     final reveal = summary?['is_revealed'] == true;
     final closing = summary?['voting_closes_at'];
+    final venue = _venueName(match);
+    final date = _matchDateLabel(match);
+    final cardFooter = [
+      'Abonman',
+      ?venue,
+      if (complete) 'Maç sonucu',
+    ].join(' · ');
+
+    final shareLines = [
+      match['title'],
+      [if (date.isNotEmpty) date, ?venue].join(' · '),
+      "${_team(match, 'A')} $scorePlain ${_team(match, 'B')}",
+      if (mvp != null) "Maçın oyuncusu: ${mvp['display_name']}",
+      if (totals.values.any((t) => t.goals > 0))
+        "Goller: ${[for (final e in totals.entries)
+          if (e.value.goals > 0) "${names[e.key.id] ?? 'Oyuncu'}${e.value.goals > 1 ? ' × ${e.value.goals}' : ''}"].join(', ')}",
+    ].where((line) => line.toString().trim().isNotEmpty).join('\n');
+
     return RefreshIndicator(
       onRefresh: () async {
         widget.refresh();
@@ -309,226 +388,557 @@ class _PostGameTabState extends State<PostGameTab> {
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: _pad,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _MatchCard(
-              match,
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 14, 18),
-                child: Column(
-                  children: [
-                    const Divider(),
-                    Row(
-                      children: [
-                        Expanded(child: _TeamName('A', match)),
-                        Flexible(
-                          flex: 1,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(score, style: board(48)),
+        child: _constrainWidth(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _MatchCard(
+                match,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+                  child: Column(
+                    children: [
+                      const Divider(),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _TeamPill('A', match),
                             ),
                           ),
-                        ),
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: _TeamName('B', match),
+                          Flexible(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(scoreDisplay, style: board(44)),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: _TeamPill('B', match),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (mvp != null) ...[
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: c.tint(c.warning),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: c.warning.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              PersonAvatar(
+                                mvp['display_name'],
+                                url: mvp['avatar_url'],
+                                size: 38,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      mvp['display_name'],
+                                      style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      [
+                                        'Maçın oyuncusu',
+                                        if (mvp['avg_rating'] != null)
+                                          '${_number(mvp['avg_rating'] as num)} / 10',
+                                      ].join(' · '),
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        color: c.secondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(LucideIcons.trophy, color: c.warning),
+                            ],
                           ),
                         ),
                       ],
-                    ),
-                    if (mvp != null) ...[
-                      const Divider(height: 28),
-                      Row(
-                        children: [
-                          PersonAvatar(
-                            mvp['display_name'],
-                            url: mvp['avatar_url'],
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  mvp['display_name'],
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  'Maçın oyuncusu',
-                                  style: TextStyle(color: context.c.secondary),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(LucideIcons.trophy, color: context.c.warning),
-                        ],
-                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              _capture,
-            ),
-            _gap,
-            if (complete)
-              _ShareCard(
                 _capture,
-                [
-                  match['title'],
-                  "${_team(match, 'A')} $score ${_team(match, 'B')}",
-                  if (mvp != null) "Maçın oyuncusu: ${mvp['display_name']}",
-                  if (totals.values.any((t) => t.goals > 0))
-                    "Goller: ${[for (final e in totals.entries)
-                      if (e.value.goals > 0) "${names[e.key.id] ?? 'Oyuncu'}${e.value.goals > 1 ? ' × ${e.value.goals}' : ''}"].join(', ')}",
-                ].join('\n'),
-                match['id'],
-              ),
-            if (editable) ...[
-              if (complete) _gap,
-              ActionButton(
-                complete ? 'Skoru düzenle' : 'Skoru gir',
-                icon: LucideIcons.pencil,
-                secondary: complete,
-                onPressed: () => _editScore(goals),
-              ),
-            ],
-            if (complete && summary != null) ...[
-              _section,
-              SectionTitle(
-                reveal ? 'Maç puanları' : 'Maç oylaması',
-                trailing: Text(
-                  '$voters / $eligible yanıt',
-                  style: TextStyle(color: context.c.secondary),
-                ),
+                footer: cardFooter,
               ),
               _gap,
-              if (reveal) ...[
-                if (players.isNotEmpty)
-                  _Results(
-                    players,
-                    summary['weights'] ?? context.club.settings['mvp_weights'],
-                  )
-                else
-                  const Text('Bu maç için puan verilmedi.'),
+              if (complete) ...[
+                _ShareCard(
+                  _capture,
+                  shareLines,
+                  match['id'],
+                  filename: 'abonman-skor.png',
+                ),
                 if (editable) ...[
                   _gap,
                   ActionButton(
-                    'Puanları yeniden hesapla',
+                    'Skoru düzenle',
+                    icon: LucideIcons.pencil,
                     secondary: true,
-                    onPressed: () => _finalize(),
+                    onPressed: () => _editScore(goals),
                   ),
                 ],
-              ] else ...[
-                if (closing != null)
-                  Text(
-                    "Son oy zamanı ${DateFormat('d MMMM HH:mm', 'tr_TR').format(turkeyTime(DateTime.parse(closing)))}.",
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                const SizedBox(height: 4),
-                Text(
-                  canVote
-                      ? 'Oylar gizli. Herkes yanıtladığında veya süre dolduğunda sonuçlar açıklanır.'
-                      : voting
-                      ? 'Yalnızca maçta oynayanlar oy verebilir.'
-                      : 'Grup yöneticisi oylamayı kapattı.',
-                  style: TextStyle(color: context.c.secondary),
-                ),
-                if (canVote) ...[
-                  _gap,
+              ] else if (editable) ...[
+                if (const [
+                  'open',
+                  'teams_ready',
+                  'locked',
+                  'started',
+                ].contains(match['status'])) ...[
                   ActionButton(
-                    summary['has_caller_voted'] == true
-                        ? 'Oylarımı düzenle'
-                        : 'Oyuncuları puanla',
-                    icon: LucideIcons.star,
-                    onPressed: _vote,
+                    'Canlı skor tut',
+                    icon: LucideIcons.radio,
+                    secondary: true,
+                    onPressed: () => _openLiveScore(goals),
                   ),
+                  _gap,
                 ],
-                if (editable)
-                  TextButton(
-                    onPressed: () => _run(() => _finalize(early: true)),
-                    child: const Text('Oylamayı erken kapat'),
-                  ),
+                _GuidedFinishCard(
+                  assists: assists,
+                  voting: voting,
+                  hasGoals: hasGoals,
+                  canEditTotals: lineup.isNotEmpty || totals.isNotEmpty,
+                  onEditTotals: () => _editTotals(goals),
+                  onEditScore: () => _editScore(goals),
+                ),
               ],
-            ] else if (!complete && voting) ...[
+              if (context.club.enabled('minigames') &&
+                  match['status'] != 'cancelled') ...[
+                _gap,
+                _MatchPredictionsCard(match: match, roster: widget.roster),
+              ],
+              if (complete && summary != null) ...[
+                _section,
+                SectionTitle(
+                  reveal ? 'Maç puanları' : 'Maç oylaması',
+                  trailing: Text(
+                    '$voters / $eligible yanıt',
+                    style: TextStyle(color: c.secondary),
+                  ),
+                ),
+                _gap,
+                if (reveal) ...[
+                  if (players.isNotEmpty)
+                    _Results(
+                      players,
+                      summary['weights'] ??
+                          context.club.settings['mvp_weights'],
+                    )
+                  else
+                    const Text('Bu maç için puan verilmedi.'),
+                  if (editable) ...[
+                    _gap,
+                    ActionButton(
+                      'Puanları yeniden hesapla',
+                      secondary: true,
+                      onPressed: () => _finalize(),
+                    ),
+                  ],
+                ] else ...[
+                  if (closing != null)
+                    Text(
+                      "Son oy zamanı ${DateFormat('d MMMM HH:mm', 'tr_TR').format(turkeyTime(DateTime.parse(closing)))}.",
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    canVote
+                        ? 'Oylar gizli. Herkes yanıtladığında veya süre dolduğunda sonuçlar açıklanır.'
+                        : voting
+                        ? 'Yalnızca maçta oynayanlar oy verebilir.'
+                        : 'Grup yöneticisi oylamayı kapattı.',
+                    style: TextStyle(color: c.secondary),
+                  ),
+                  if (canVote) ...[
+                    _gap,
+                    ActionButton(
+                      summary['has_caller_voted'] == true
+                          ? 'Oylarımı düzenle'
+                          : 'Oyuncuları puanla',
+                      icon: LucideIcons.award,
+                      onPressed: () => _vote(goals),
+                    ),
+                  ],
+                  if (editable)
+                    TextButton(
+                      onPressed: () => _run(() => _finalize(early: true)),
+                      child: const Text('Oylamayı erken kapat'),
+                    ),
+                ],
+              ] else if (!complete && voting) ...[
+                _gap,
+                Text(
+                  'Maç tamamlandığında oyuncu oylaması açılacak.',
+                  style: TextStyle(color: c.secondary),
+                ),
+              ],
+              if (goals.any((g) => g['minute'] != null)) ...[
+                _section,
+                _GoalTimelineStrip(
+                  match: match,
+                  goals: goals,
+                  names: names,
+                  assistsEnabled: assists,
+                ),
+              ],
+              _section,
+              SectionTitle(assists ? 'Goller ve asistler' : 'Goller'),
               _gap,
-              Text(
-                'Maç tamamlandığında oyuncu oylaması açılacak.',
-                style: TextStyle(color: context.c.secondary),
-              ),
-            ],
-            _section,
-            SectionTitle(assists ? 'Goller ve asistler' : 'Goller'),
-            _gap,
-            if (totals.isEmpty && !editable)
-              Text(
-                'Henüz gol kaydı yok.',
-                style: TextStyle(color: context.c.secondary),
-              ),
-            for (final side in _sides)
-              if (totals.entries.any(
-                (e) => e.key.side == side && (e.value.goals > 0 || assists),
-              )) ...[
-                _TeamName(side, match),
-                for (final entry in totals.entries)
-                  if (entry.key.side == side &&
-                      (entry.value.goals > 0 || assists))
+              if (totals.isEmpty && !editable)
+                Text(
+                  'Henüz gol kaydı yok.',
+                  style: TextStyle(color: c.secondary),
+                ),
+              for (final side in _sides)
+                if (totals.entries.any(
+                  (e) => e.key.side == side && (e.value.goals > 0 || assists),
+                )) ...[
+                  _TeamName(side, match),
+                  for (final entry in totals.entries)
+                    if (entry.key.side == side &&
+                        (entry.value.goals > 0 || assists))
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(names[entry.key.id] ?? 'Oyuncu'),
+                        trailing: Text(
+                          [
+                            if (entry.value.goals > 0)
+                              '${entry.value.goals} gol',
+                            if (assists && entry.value.assists > 0)
+                              '${entry.value.assists} asist',
+                          ].join('  ·  '),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                  _gap,
+                ],
+              if (editable) ...[
+                if (complete)
+                  ActionButton(
+                    assists
+                        ? 'Golleri ve asistleri düzenle'
+                        : 'Golleri düzenle',
+                    secondary: true,
+                    icon: LucideIcons.pencil,
+                    onPressed: lineup.isEmpty && totals.isEmpty
+                        ? null
+                        : () => _editTotals(goals),
+                  ),
+                if (lineup.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Gol eklemek için önce kadroya oyuncu ekle.',
+                      style: TextStyle(color: c.secondary),
+                    ),
+                  ),
+                if (widget.roster.any(
+                  (r) => r['status'] == 'main' || r['status'] == 'no_show',
+                )) ...[
+                  _section,
+                  ActionButton(
+                    'Katılımı düzenle',
+                    secondary: true,
+                    icon: LucideIcons.users,
+                    onPressed: _attendance,
+                  ),
+                  for (final r in widget.roster.where(
+                    (r) => r['status'] == 'no_show',
+                  ))
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text(names[entry.key.id] ?? 'Oyuncu'),
+                      title: Text(_name(r)),
                       trailing: Text(
-                        [
-                          if (entry.value.goals > 0) '${entry.value.goals} gol',
-                          if (assists && entry.value.assists > 0)
-                            '${entry.value.assists} asist',
-                        ].join('  ·  '),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        'Gelmedi',
+                        style: TextStyle(
+                          color: c.danger,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                _gap,
+                ],
               ],
-            if (editable) ...[
-              ActionButton(
-                assists ? 'Golleri ve asistleri düzenle' : 'Golleri düzenle',
-                secondary: true,
-                icon: LucideIcons.pencil,
-                onPressed: lineup.isEmpty && totals.isEmpty
-                    ? null
-                    : () => _editTotals(goals),
-              ),
-              if (lineup.isEmpty)
-                const Text('Gol eklemek için önce kadroya oyuncu ekle.'),
-              if (widget.roster.any(
-                (r) => r['status'] == 'main' || r['status'] == 'no_show',
-              )) ...[
+              if (complete && reveal && context.club.enabled('minigames')) ...[
                 _section,
-                ActionButton(
-                  'Katılımı düzenle',
-                  secondary: true,
-                  icon: LucideIcons.users,
-                  onPressed: _attendance,
+                MatchMissionsRevealCard(
+                  matchId: match['id'],
+                  groupId: context.club.id,
                 ),
-                for (final r in widget.roster.where(
-                  (r) => r['status'] == 'no_show',
-                ))
-                  ListTile(
-                    title: Text(_name(r)),
-                    trailing: Text(
-                      'Gelmedi',
-                      style: TextStyle(color: context.c.danger),
-                    ),
-                  ),
               ],
             ],
-          ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _GuidedFinishCard extends StatelessWidget {
+  const _GuidedFinishCard({
+    required this.assists,
+    required this.voting,
+    required this.hasGoals,
+    required this.canEditTotals,
+    required this.onEditTotals,
+    required this.onEditScore,
+  });
+
+  final bool assists;
+  final bool voting;
+  final bool hasGoals;
+  final bool canEditTotals;
+  final Future<void> Function() onEditTotals;
+  final Future<void> Function() onEditScore;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    Widget stepBadge(int step, bool done) => Container(
+      width: 24,
+      height: 24,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: done ? c.tint(c.success) : c.field,
+        border: Border.all(
+          color: done ? c.success.withValues(alpha: 0.5) : c.strong,
+        ),
+      ),
+      child: Center(
+        child: done
+            ? Icon(LucideIcons.check, size: 14, color: c.success)
+            : Text('$step', style: board(14, color: c.ink)),
+      ),
+    );
+
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              stepBadge(1, hasGoals),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      assists ? 'Golleri ve asistleri gir' : 'Golleri gir',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      hasGoals
+                          ? 'Kayıtlar eklendi. İstersen güncelleyip skora eşitleyebilirsin.'
+                          : 'Önce oyuncu istatistiklerini gir, sonra tek dokunuşla skoru eşitle.',
+                      style: TextStyle(fontSize: 13, color: c.secondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ActionButton(
+            assists ? 'Golleri ve asistleri düzenle' : 'Golleri düzenle',
+            icon: LucideIcons.pencil,
+            secondary: hasGoals,
+            onPressed: canEditTotals ? onEditTotals : null,
+          ),
+          const Divider(height: 24),
+          Row(
+            children: [
+              stepBadge(2, false),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      voting
+                          ? 'Skoru onayla ve oylamayı aç'
+                          : 'Resmi skoru onayla',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      voting
+                          ? 'Maç tamamlandığında kadro kapanır ve oyuncu oylaması başlar.'
+                          : 'Maç tamamlandığında kadro kapanır ve resmi skor yayınlanır.',
+                      style: TextStyle(fontSize: 13, color: c.secondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ActionButton(
+            'Skoru gir',
+            icon: LucideIcons.check,
+            secondary: !hasGoals && canEditTotals,
+            onPressed: onEditScore,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BatchAttendanceSheet extends StatefulWidget {
+  const _BatchAttendanceSheet({required this.match, required this.rows});
+  final Json match;
+  final List<Json> rows;
+
+  @override
+  State<_BatchAttendanceSheet> createState() => _BatchAttendanceSheetState();
+}
+
+class _BatchAttendanceSheetState extends State<_BatchAttendanceSheet> {
+  late final Map<String, String> _initial = {
+    for (final r in widget.rows)
+      r['member_id'] as String: r['status'] as String,
+  };
+  late final Map<String, String> _draft = {..._initial};
+  bool _saving = false;
+
+  List<MapEntry<String, String>> get _pending => [
+    for (final entry in _draft.entries)
+      if (_initial[entry.key] != entry.value) entry,
+  ];
+
+  Future<void> _save() async {
+    final changes = _pending;
+    if (changes.isEmpty) {
+      Navigator.pop(context, false);
+      return;
+    }
+    // Apply no_show first so freed slots are available before restoring any
+    // no_show -> main players against capacity triggers.
+    changes.sort((a, b) {
+      if (a.value == b.value) return 0;
+      return a.value == 'no_show' ? -1 : 1;
+    });
+    setState(() => _saving = true);
+    int applied = 0;
+    Object? firstError;
+    try {
+      for (final entry in changes) {
+        try {
+          await db.rpc(
+            'rpc_set_match_attendance',
+            params: {
+              'p_match_id': widget.match['id'],
+              'p_member_id': entry.key,
+              'p_status': entry.value,
+            },
+          );
+          applied++;
+        } catch (e) {
+          firstError ??= e;
+        }
+      }
+      if (!mounted) return;
+      if (firstError != null) {
+        toast(
+          context,
+          applied > 0
+              ? '$applied oyuncu güncellendi, ancak bir değişiklik kaydedilemedi: ${errorText(firstError)}'
+              : errorText(firstError),
+        );
+      }
+      Navigator.pop(context, applied > 0);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final pendingCount = _pending.length;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Katılımı düzenle'),
+        const SizedBox(height: 4),
+        Text(
+          'Maça gelmeyen oyuncuları kapat, sonra tek seferde kaydet. Varsa gol kayıtlarını ayrıca kontrol et.',
+          style: TextStyle(fontSize: 14, color: c.secondary),
+        ),
+        _gap,
+        AbsorbPointer(
+          absorbing: _saving,
+          child: Column(
+            children: [
+              for (final row in widget.rows)
+                Builder(
+                  builder: (context) {
+                    final memberId = row['member_id'] as String;
+                    final played = _draft[memberId] == 'main';
+                    final modified = _draft[memberId] != _initial[memberId];
+                    return SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: played,
+                      onChanged: (value) {
+                        unawaited(HapticFeedback.selectionClick());
+                        setState(
+                          () => _draft[memberId] = value ? 'main' : 'no_show',
+                        );
+                      },
+                      title: Text(
+                        _name(row),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        played
+                            ? (modified ? 'Oynadı (değişti)' : 'Oynadı')
+                            : (modified ? 'Gelmedi (değişti)' : 'Gelmedi'),
+                        style: TextStyle(
+                          color: played
+                              ? (modified ? c.accent : c.secondary)
+                              : c.danger,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+        _gap,
+        ActionButton(
+          pendingCount > 0
+              ? 'Değişiklikleri kaydet ($pendingCount)'
+              : 'Değişiklikleri kaydet',
+          icon: LucideIcons.check,
+          loading: _saving,
+          onPressed: pendingCount > 0 && !_saving ? _save : null,
+        ),
+      ],
     );
   }
 }
@@ -536,10 +946,18 @@ class _PostGameTabState extends State<PostGameTab> {
 typedef _Score = ({int a, int b, bool finish});
 
 class _ScoreEditor extends StatefulWidget {
-  const _ScoreEditor(this.match, this.goals, this.voting);
+  const _ScoreEditor(
+    this.match,
+    this.goals,
+    this.voting, {
+    this.initialA,
+    this.initialB,
+  });
   final Json match;
   final List<Json> goals;
   final bool voting;
+  final int? initialA;
+  final int? initialB;
   @override
   State<_ScoreEditor> createState() => _ScoreEditorState();
 }
@@ -553,8 +971,8 @@ class _ScoreEditorState extends State<_ScoreEditor> {
           .clamp(0, 99),
   };
   late final scores = <String, int>{
-    for (final s in _sides)
-      s: widget.match['score_${s.toLowerCase()}'] ?? counts[s]!,
+    'A': widget.initialA ?? widget.match['score_a'] ?? counts['A']!,
+    'B': widget.initialB ?? widget.match['score_b'] ?? counts['B']!,
   };
   Future<void> _submit(bool finish) async {
     final score = (a: scores['A']!, b: scores['B']!, finish: finish);

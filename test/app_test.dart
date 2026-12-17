@@ -79,7 +79,10 @@ void main() {
       );
       await tester.tap(find.text('Yeni hesap oluştur'));
       await tester.pumpAndSettle();
-      expect(find.text('Davet kodu (isteğe bağlı)'), findsOneWidget);
+      expect(
+        find.text('Davet kodu veya bağlantısı (isteğe bağlı)'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Davetim yok, grup kuracağım'));
       await tester.pumpAndSettle();
       expect(find.text('Yeni grubun adı'), findsOneWidget);
@@ -163,13 +166,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Pazar Sabahı'), findsOneWidget);
       final owner = brightness == Brightness.light;
-      expect(find.text('Gruptan ayrıl'), owner ? findsNothing : findsOneWidget);
-      expect(find.text('Grubu sil'), owner ? findsOneWidget : findsNothing);
+      expect(find.text(owner ? 'Kurucu' : 'Üye'), findsOneWidget);
+      expect(find.text('Gruba katıl'), findsOneWidget);
+      expect(find.text('Yeni grup kur'), findsOneWidget);
+      expect(find.text('Gruptan ayrıl'), findsNothing);
+      expect(find.text('Grubu sil'), findsNothing);
       await shot(tester, 'groups-${brightness.name}');
-      await tester.tap(find.text(owner ? 'Grubu sil' : 'Gruptan ayrıl'));
-      await tester.pumpAndSettle();
-      await shot(tester, owner ? 'delete-light' : 'leave-dark');
-      await tester.tap(find.text('Vazgeç'));
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

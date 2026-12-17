@@ -25,14 +25,41 @@ class SessionStore extends LocalStorage {
   @override
   Future<void> initialize() async {}
   @override
-  Future<String?> accessToken() => storage.read(key: key);
+  Future<String?> accessToken() async {
+    try {
+      return await storage.read(key: key);
+    } catch (_) {
+      await removePersistedSession();
+      return null;
+    }
+  }
+
   @override
-  Future<bool> hasAccessToken() => storage.containsKey(key: key);
+  Future<bool> hasAccessToken() async {
+    try {
+      return await storage.containsKey(key: key);
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
-  Future<void> persistSession(String persistSessionString) =>
-      storage.write(key: key, value: persistSessionString);
+  Future<void> persistSession(String persistSessionString) async {
+    try {
+      await storage.write(key: key, value: persistSessionString);
+    } catch (_) {
+      // Ignore secure-storage write failure so session stays usable in memory.
+    }
+  }
+
   @override
-  Future<void> removePersistedSession() => storage.delete(key: key);
+  Future<void> removePersistedSession() async {
+    try {
+      await storage.delete(key: key);
+    } catch (_) {
+      // Ignore secure-storage delete failure.
+    }
+  }
 }
 
 Future<void> main() async {
@@ -53,14 +80,27 @@ Future<void> main() async {
     );
     return;
   }
-  await Supabase.initialize(
-    url: backend,
-    publishableKey: publicKey,
-    authOptions: FlutterAuthClientOptions(
-      localStorage: kIsWeb ? null : SessionStore(),
-      detectSessionInUri: false,
-    ),
-  );
+  final store = kIsWeb ? null : SessionStore();
+  try {
+    await Supabase.initialize(
+      url: backend,
+      publishableKey: publicKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: store,
+        detectSessionInUri: false,
+      ),
+    );
+  } catch (_) {
+    await store?.removePersistedSession();
+    await Supabase.initialize(
+      url: backend,
+      publishableKey: publicKey,
+      authOptions: const FlutterAuthClientOptions(
+        persistSession: false,
+        detectSessionInUri: false,
+      ),
+    );
+  }
   runApp(Abonman(await SharedPreferences.getInstance()));
 }
 
@@ -91,6 +131,7 @@ class _AbonmanState extends State<Abonman> {
   @override
   void initState() {
     super.initState();
+    syncWebThemeColor(dark);
     links = AppLinks().uriLinkStream.listen(handleUri, onError: (_) {});
     // Memberships can change elsewhere, e.g. an admin adds this account.
     lifecycle = AppLifecycleListener(
@@ -118,6 +159,12 @@ class _AbonmanState extends State<Abonman> {
     super.dispose();
   }
 
+  void setTheme(bool value) {
+    setState(() => dark = value);
+    widget.prefs.setBool('dark', value);
+    syncWebThemeColor(value);
+  }
+
   void session(String? id) {
     if (uid == id) return;
     setState(() {
@@ -130,6 +177,10 @@ class _AbonmanState extends State<Abonman> {
       memberships = [];
       loaded = false;
       failed = false;
+      if (id == null) {
+        invitation = '';
+        match = null;
+      }
     });
     if (id != null) reload();
   }
@@ -148,7 +199,27 @@ class _AbonmanState extends State<Abonman> {
   }
 
   void openLink() {
-    if (!loaded || current == null || current!.needsPlayerSetup) return;
+    if (!loaded) return;
+    if (current == null) {
+      if (ungroupedProfile?['player_setup_complete'] == false) return;
+      if (match != null) {
+        match = null;
+        replaceWebPath('/');
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final ctx = nav.currentState?.overlay?.context;
+          if (ctx != null && ctx.mounted) {
+            toast(
+              ctx,
+              'Bu maçı görmek için önce ilgili gruba davet koduyla katılmalısın.',
+            );
+          }
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+      }
+      return;
+    }
+    if (current!.needsPlayerSetup) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || current == null) return;
       final ctx = nav.currentState?.overlay?.context;
@@ -156,12 +227,12 @@ class _AbonmanState extends State<Abonman> {
       if (invitation.isNotEmpty) {
         final code = invitation;
         invitation = '';
-        if (current!.group['invite_code'] != code) {
-          await sheet(ctx, JoinForm(invite: code));
-        }
+        replaceWebPath('/');
+        await sheet(ctx, JoinForm(invite: code));
       } else if (match != null) {
         final id = match!;
         match = null;
+        replaceWebPath('/');
         try {
           final row = await db
               .from('matches')
@@ -190,12 +261,18 @@ class _AbonmanState extends State<Abonman> {
   Future<void> reload([String? selected]) async {
     final id = uid;
     if (id == null) return;
+    if (selected != null) {
+      invitation = '';
+      replaceWebPath('/');
+    }
     final epoch = ++generation;
     if (failed) setState(() => failed = false);
     try {
       final rows = await db
           .from('group_members')
-          .select('*,groups(*),profiles(*)')
+          .select(
+            '*,groups(id,name,slug,emblem_url,signups_enabled,settings,created_at,updated_at),profiles(*)',
+          )
           .eq('user_id', id)
           .isFilter('merged_into_member_id', null)
           .order('joined_at');
@@ -203,9 +280,6 @@ class _AbonmanState extends State<Abonman> {
       final key = 'group.$id';
       final preferred = selected ?? widget.prefs.getString(key);
       final member =
-          rows
-              .where((m) => m['groups']['invite_code'] == invitation)
-              .firstOrNull ??
           rows.where((m) => m['group_id'] == preferred).firstOrNull ??
           rows.firstOrNull;
       // A new account can complete its profile before joining a group.
@@ -295,14 +369,35 @@ class _AbonmanState extends State<Abonman> {
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text("${game['group_name']} · ${game['title']}"),
-              const SizedBox(height: 8),
               Text(
-                "${game['team_a_name']}  ${game['score_a']} – ${game['score_b']}  ${game['team_b_name']}",
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
-                ),
+                "${game['group_name']} · ${game['title']}",
+                style: TextStyle(color: context.c.secondary, fontSize: 14),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    '${game['team_a_name']}',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    "${game['score_a']} – ${game['score_b']}",
+                    style: board(24, color: context.c.ink),
+                  ),
+                  Text(
+                    '${game['team_b_name']}',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               const Text(
@@ -312,6 +407,7 @@ class _AbonmanState extends State<Abonman> {
           ),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: context.c.secondary),
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Şimdi değil'),
             ),
@@ -323,10 +419,16 @@ class _AbonmanState extends State<Abonman> {
         ),
       );
       if (!ctx.mounted) return;
-      unawaited(widget.prefs.setString(key, game['id']));
+      if (rate == false) {
+        unawaited(widget.prefs.setString(key, game['id']));
+        return;
+      }
       if (rate != true) return;
       try {
-        await openMatchBallot(ctx, game, game['member_id']);
+        final submitted = await openMatchBallot(ctx, game, game['member_id']);
+        if (submitted) {
+          unawaited(widget.prefs.setString(key, game['id']));
+        }
       } catch (e) {
         if (ctx.mounted) toast(ctx, errorText(e));
       }
@@ -354,7 +456,14 @@ class _AbonmanState extends State<Abonman> {
     final club = current;
     final profile = club?.profile ?? ungroupedProfile;
     final home = uid == null
-        ? AuthPage(key: ValueKey(invitation), invite: invitation)
+        ? AuthPage(
+            key: ValueKey(invitation),
+            invite: invitation,
+            onConsumeInvite: () {
+              invitation = '';
+              replaceWebPath('/');
+            },
+          )
         : !loaded
         ? Scaffold(
             body: SafeArea(
@@ -368,32 +477,45 @@ class _AbonmanState extends State<Abonman> {
             appBar: AppBar(
               title: const Text('Gruplarım'),
               actions: [
+                IconButton(
+                  tooltip: dark ? 'Açık tema' : 'Koyu tema',
+                  icon: Icon(
+                    dark ? LucideIcons.sun : LucideIcons.moon,
+                    size: 20,
+                  ),
+                  onPressed: () => setTheme(!dark),
+                ),
                 TextButton(
                   onPressed: () => db.auth.signOut(scope: SignOutScope.local),
                   child: const Text('Çıkış yap'),
                 ),
               ],
             ),
-            body: RefreshIndicator(
-              onRefresh: reload,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(20),
-                children: [
-                  const Text(
-                    'Henüz bir grubun yok',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Organizatörden aldığın davet kodunu ya da bağlantısını gir. '
-                    'Kendi maçını düzenliyorsan yeni bir grup kur.',
-                  ),
-                  const SizedBox(height: 24),
-                  JoinForm(key: ValueKey(invitation), invite: invitation),
-                  const SizedBox(height: 24),
-                  const Center(child: DeleteAccountButton()),
-                ],
+            body: SafeArea(
+              child: RefreshIndicator(
+                onRefresh: reload,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    const Text(
+                      'Henüz bir grubun yok',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Organizatörden aldığın davet kodunu ya da bağlantısını gir. '
+                      'Kendi maçını düzenliyorsan yeni bir grup kur.',
+                    ),
+                    const SizedBox(height: 24),
+                    JoinForm(key: ValueKey(invitation), invite: invitation),
+                    const SizedBox(height: 24),
+                    const Center(child: DeleteAccountButton()),
+                  ],
+                ),
               ),
             ),
           )
@@ -403,10 +525,7 @@ class _AbonmanState extends State<Abonman> {
       select: reload,
       refresh: reload,
       afterDeparture: afterDeparture,
-      theme: (value) {
-        setState(() => dark = value);
-        widget.prefs.setBool('dark', value);
-      },
+      theme: setTheme,
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'Abonman',
@@ -466,13 +585,14 @@ class _HomeState extends State<Home> {
   int tab = 0;
   @override
   Widget build(BuildContext context) {
-    final club = context.dependOnInheritedWidgetOfExactType<ClubScope>()!.club;
+    final club = context.club;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
     final content = Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
         child: Column(
           children: [
-            const GroupPicker(),
+            if (!wide) const GroupPicker(),
             Expanded(
               child: KeyedSubtree(
                 key: ValueKey(club),
@@ -512,7 +632,7 @@ class AppNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 900;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
     return Scaffold(
       body: SafeArea(
         bottom: wide,
@@ -539,48 +659,73 @@ class _WebMenu extends StatelessWidget {
   final ValueChanged<int> onSelect;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 228,
-    child: ListView(
-      padding: const EdgeInsets.fromLTRB(12, 28, 20, 20),
-      children: [
-        Row(
-          children: [
-            Image.asset('assets/mark.png', width: 40, height: 40),
-            const SizedBox(width: 10),
-            const Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  'Abonman',
-                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 32),
-        for (final (i, (title, icon)) in TabStrip.tabs.indexed)
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final hasClub =
+        context.getInheritedWidgetOfExactType<ClubScope>() != null &&
+        context.getInheritedWidgetOfExactType<Preferences>() != null;
+    return SizedBox(
+      width: 228,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 24, 12, 20),
+        children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: ListTile(
-              leading: Icon(icon, size: 21),
-              selected: i == index,
-              selectedColor: context.c.accent,
-              selectedTileColor: context.c.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-              title: Text(
-                title,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              onTap: () => onSelect(i),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                Image.asset('assets/mark.png', width: 38, height: 38),
+                const SizedBox(width: 10),
+                const Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Abonman',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-      ],
-    ),
-  );
+          if (hasClub) ...[
+            const SizedBox(height: 16),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: const GroupPicker(),
+            ),
+            const SizedBox(height: 16),
+          ] else
+            const SizedBox(height: 28),
+          for (final (i, (title, icon)) in TabStrip.tabs.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: ListTile(
+                leading: Icon(icon, size: 21),
+                selected: i == index,
+                selectedColor: c.accent,
+                selectedTileColor: c.tint(c.accent),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: i == index
+                      ? BorderSide(color: c.accent.withValues(alpha: 0.3))
+                      : BorderSide.none,
+                ),
+                title: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                onTap: () => onSelect(i),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class TabStrip extends StatelessWidget {
@@ -596,11 +741,10 @@ class TabStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border(top: BorderSide(color: c.line)),
-      ),
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return Material(
+      color: c.surface,
+      shape: Border(top: BorderSide(color: c.line)),
       child: SafeArea(
         top: false,
         child: Row(
@@ -612,27 +756,46 @@ class TabStrip extends StatelessWidget {
                   button: true,
                   child: InkWell(
                     onTap: () => onSelect(i),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            icon,
-                            size: 22,
-                            color: index == i ? c.accent : c.secondary,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedContainer(
+                          duration: reduce
+                              ? Duration.zero
+                              : const Duration(milliseconds: 160),
+                          curve: const Cubic(0.23, 1, 0.32, 1),
+                          height: 2,
+                          width: i == index ? 28 : 0,
+                          decoration: BoxDecoration(
+                            color: i == index ? c.accent : Colors.transparent,
+                            borderRadius: BorderRadius.circular(999),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            title,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                              color: index == i ? c.accent : c.secondary,
-                            ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                icon,
+                                size: 22,
+                                color: index == i ? c.accent : c.secondary,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                  color: index == i ? c.accent : c.secondary,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

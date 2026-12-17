@@ -28,29 +28,31 @@ class PolicyPage extends StatelessWidget {
       title: Text(terms ? 'Kullanım şartları' : 'Gizlilik politikası'),
     ),
     body: SafeArea(
-      child: ListView(
-        padding: pagePadding,
-        children: [
-          if (terms) ...[
-            const Text(
-              'Abonman’a kaydolarak veya bir gruba katılarak aşağıdaki kuralları kabul edersin.',
-            ),
-            sectionGap,
-          ],
-          for (final entry in (terms ? _terms : _privacy).entries) ...[
-            SectionTitle(entry.key),
-            const SizedBox(height: 6),
-            Text(
-              entry.value,
-              style: TextStyle(
-                color: context.c.secondary,
-                fontSize: 16,
-                height: 1.45,
+      child: DetailWidth(
+        child: ListView(
+          padding: pagePadding,
+          children: [
+            if (terms) ...[
+              const Text(
+                'Abonman’a kaydolarak veya bir gruba katılarak aşağıdaki kuralları kabul edersin.',
               ),
-            ),
-            sectionGap,
+              sectionGap,
+            ],
+            for (final entry in (terms ? _terms : _privacy).entries) ...[
+              SectionTitle(entry.key),
+              const SizedBox(height: 6),
+              Text(
+                entry.value,
+                style: TextStyle(
+                  color: context.c.secondary,
+                  fontSize: 16,
+                  height: 1.45,
+                ),
+              ),
+              sectionGap,
+            ],
           ],
-        ],
+        ),
       ),
     ),
   );
