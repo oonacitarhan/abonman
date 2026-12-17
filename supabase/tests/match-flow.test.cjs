@@ -245,7 +245,20 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
       await assert.rejects(vote([{ ...one, attributes: { pace: 8 } }]), /1 ile 10/);
       await assert.rejects(vote([{ ...one, attributes: { pace: 11, shooting: 8, passing: 8, defending: 8, physical: 8 } }]), /1 ile 10/);
       await assert.rejects(vote([{ ...one, attributes: { pace: 8, shooting: 8, passing: 8, defending: 8, physical: 8, extra: 1 } }]), /1 ile 10/);
+      await assert.rejects(vote([{ target_member_id: one.target_member_id }]), /genel puan/);
+      await assert.rejects(vote([{ ...one, overall: 11 }]), /Genel puan/);
+      await assert.rejects(vote([{ ...one, overall: 7.5 }]), /Genel puan/);
+      await assert.rejects(vote([{ target_member_id: one.target_member_id, overall: 7, attributes: { pace: 8 } }]), /1 ile 10/);
       if (i === 0) {
+        // Overall only: the skill breakdown is optional and the overall is stored as-is.
+        await vote([{ target_member_id: one.target_member_id, overall: 9 }]);
+        assert.deepEqual(
+          await scalar("select jsonb_build_object('score', score::float, 'attrs', attributes) from match_ratings where match_id=$1", match),
+          { score: 9, attrs: null },
+        );
+        // Overall wins over the skill average when both are sent.
+        await vote([{ ...one, overall: 3 }]);
+        assert.equal(await scalar("select score::float from match_ratings where match_id=$1", match), 3);
         await vote([one]);
         await vote([]);
         assert.equal(await scalar("select count(*) from match_ratings where match_id=$1", match), 0);

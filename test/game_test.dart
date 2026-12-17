@@ -159,6 +159,13 @@ void main() {
     },
   );
   Json? sent;
+  const pendingSummary = {
+    'eligible_voters_count': 2,
+    'voters_count': 0,
+    'is_revealed': false,
+    'players': [],
+  };
+  Json votingSummary = pendingSummary;
   List<Json> formRows = [];
   http.Request? formRequest;
   setUpAll(() async {
@@ -181,12 +188,7 @@ void main() {
             formRequest = request;
             response = formRows;
           case 'rpc_get_match_voting_summary':
-            response = {
-              'eligible_voters_count': 2,
-              'voters_count': 0,
-              'is_revealed': false,
-              'players': [],
-            };
+            response = votingSummary;
           case 'rpc_complete_match':
             sent = jsonDecode(request.body);
             response = {'id': 'match', 'status': 'completed'};
@@ -346,10 +348,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final skipAll in [false, true]) {
-    testWidgets('optional ballot without MVP, skip all = $skipAll', (
-      tester,
-    ) async {
+  for (final mode in ['skip all', 'overall only', 'detailed with MVP']) {
+    testWidgets('ballot: $mode', (tester) async {
       sent = null;
       await render(
         tester,
@@ -374,41 +374,124 @@ void main() {
       await tester.tap(find.text('Oyuncuları puanla'));
       await tester.pumpAndSettle();
       expect(find.text('Kalecilik'), findsNothing);
-      expect(find.text('0 / 2 oyuncu puanlandı'), findsOneWidget);
-      if (skipAll) {
+      expect(find.text('Hızlı puanla'), findsNothing);
+      expect(find.text('Hızlı mod'), findsNothing);
+      expect(find.text('1. oyuncu · toplam 2'), findsOneWidget);
+      expect(find.text('MVP seç'), findsOneWidget);
+      if (mode == 'skip all') {
         await tester.ensureVisible(find.text('Puan vermeden bitir'));
         await tester.tap(find.text('Puan vermeden bitir'));
       } else {
         await tester.tap(find.text('Atla'));
         await tester.pumpAndSettle();
         expect(find.text('Oyuncu 3'), findsOneWidget);
-        for (final skill in skills.values) {
-          final cell = find.bySemanticsLabel(
-            RegExp('^${RegExp.escape(skill)}: 7 / 10(?:\\n7)?\$'),
-          );
-          await tester.ensureVisible(cell);
-          await tester.tap(cell);
-          await tester.pump();
-        }
-        await tester.tap(find.text('Gözden geçir'));
+        await shot(tester, 'ballot-empty');
+        // Next is blocked until an overall rating is chosen.
+        await tester.tap(find.text('MVP seçimine geç'));
         await tester.pumpAndSettle();
-        expect(find.text('Puan verilmedi'), findsOneWidget);
-        await tester.tap(find.text('Oylarımı gönder'));
+        expect(
+          find.text('Devam etmek için bir puan seç ya da Atla.'),
+          findsOneWidget,
+        );
+        await tester.tap(find.bySemanticsLabel('Genel puan 8 / 10'));
+        await tester.pumpAndSettle();
+        expect(find.text('İyi oynadı'), findsOneWidget);
+        if (mode == 'detailed with MVP') {
+          await tester.tap(find.text('Özellik puanları'));
+          await tester.pumpAndSettle();
+          for (final skill in skills.values) {
+            final cell = find.bySemanticsLabel(
+              RegExp('^${RegExp.escape(skill)}: 7 / 10(?:\\n7)?\$'),
+            );
+            await tester.ensureVisible(cell);
+            await tester.tap(cell);
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+          await shot(tester, 'ballot-rated');
+        }
+        await tester.tap(find.text('MVP seçimine geç'));
+        await tester.pumpAndSettle();
+        expect(find.text('Maçın oyuncusu kim?'), findsOneWidget);
+        expect(find.text('Puan ver'), findsOneWidget);
+        expect(find.text('MVP seçmeden gönder'), findsOneWidget);
+        if (mode == 'detailed with MVP') {
+          await tester.tap(find.text('Oyuncu 3'));
+          await tester.pumpAndSettle();
+          expect(find.text('Maçın oyuncusu: Oyuncu 3'), findsOneWidget);
+          await shot(tester, 'ballot-mvp');
+          await tester.tap(find.text('Oylarımı gönder'));
+        } else {
+          await tester.tap(find.text('MVP seçmeden gönder'));
+        }
       }
       await tester.pumpAndSettle();
       final submitted = (sent!['p_ratings'] as List).cast<Json>();
-      if (skipAll) {
+      if (mode == 'skip all') {
         expect(submitted, isEmpty);
       } else {
-        expect(submitted.single['target_member_id'], 'm3');
-        expect(submitted.single['is_mvp_vote'], false);
-        expect(submitted.single['attributes'], {
-          for (final key in skills.keys) key: 7,
-        });
+        final vote = submitted.single;
+        expect(vote['target_member_id'], 'm3');
+        expect(vote['overall'], 8);
+        expect(vote['is_mvp_vote'], mode == 'detailed with MVP');
+        expect(
+          vote['attributes'],
+          mode == 'detailed with MVP'
+              ? {for (final key in skills.keys) key: 7}
+              : isNull,
+        );
       }
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('revealed voting shows a podium with the MVP marked', (
+    tester,
+  ) async {
+    votingSummary = {
+      'eligible_voters_count': 4,
+      'voters_count': 4,
+      'is_revealed': true,
+      'players': [
+        for (final (i, name) in ['Kerem', 'Baran', 'Deniz', 'Ozan'].indexed)
+          {
+            'member_id': 'm$i',
+            'display_name': name,
+            'avg_rating': 8.4 - i,
+            'mvp_votes': i == 1 ? 3 : 0,
+            'is_mvp': i == 1,
+            'total_points': 9.2 - i * 1.1,
+            'goals': 2 - i ~/ 2,
+            'assists': 1,
+            'won': i.isEven,
+            'mvp_vote_share': i == 1 ? .75 : 0,
+          },
+      ],
+    };
+    addTearDown(() => votingSummary = pendingSummary);
+    await render(
+      tester,
+      PostGameTab(
+        match: {
+          ...match,
+          'status': 'completed',
+          'score_a': 3,
+          'score_b': 2,
+          'voting_closes_at': '2000-01-01T12:00:00Z',
+          'voting_revealed_at': '2000-01-01T12:00:00Z',
+        },
+        roster: roster,
+        refresh: () {},
+      ),
+    );
+    await tester.scrollUntilVisible(find.text('Maç puanları'), 300);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp(r'^1\. Kerem')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^2\. Baran')), findsOneWidget);
+    await shot(tester, 'voting-podium');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('finishing a game confirms the score and opens voting', (
     tester,
@@ -459,17 +542,11 @@ void main() {
       await tester.tap(find.text('Oyuncuları puanla'));
       await tester.pumpAndSettle();
       expect(find.text('Oyuncu 2'), findsOneWidget);
-      for (final skill in skills.values) {
-        final cell = find.bySemanticsLabel(
-          RegExp('^${RegExp.escape(skill)}: 8 / 10(?:\\n8)?\$'),
-        );
-        await tester.ensureVisible(cell);
-        await tester.tap(cell);
-        await tester.pump();
-      }
+      await tester.tap(find.bySemanticsLabel('Genel puan 9 / 10'));
       await tester.pumpAndSettle();
+      expect(find.text('Çok iyiydi'), findsOneWidget);
       await shot(tester, 'field-rating');
-      await tester.tap(find.text('Gözden geçir'));
+      await tester.tap(find.text('MVP seçimine geç'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Oyuncu 2'));
       await tester.pumpAndSettle();
@@ -478,9 +555,8 @@ void main() {
       final ratings = (sent!['p_ratings'] as List).cast<Json>();
       expect(ratings.single['target_member_id'], 'm2');
       expect(ratings.single['is_mvp_vote'], isTrue);
-      expect(ratings.single['attributes'], {
-        for (final key in skills.keys) key: 8,
-      });
+      expect(ratings.single['overall'], 9);
+      expect(ratings.single['attributes'], isNull);
       await tester.pumpWidget(const SizedBox());
     },
   );

@@ -81,6 +81,8 @@ Always parse hex strings through `parseKitColor(hex)` (safe `int.tryParse` fallb
 All skill ratings (pace, shooting, passing, defending, physical), `GEN` overall ratings, recent form, and post-match ballots use a single unified **1–10 point scale** (replacing legacy 5-star ratings):
 
 - **`TenPointPicker` (`lib/widgets.dart`):** One-handed **5×2 tactile grid** (`1–5` on top row, `6–10` on bottom row) with `44px+` accessible tap targets, `BarlowCondensed` tabular numerals, `HapticFeedback.selectionClick()`, `--bg-surface-2` unselected cells with `1px --border-hairline`, and `--accent` filled active cell with `--accent-ink` numerals + a `14×2.5px` bottom indicator bar (WCAG 1.4.1 non-color active state).
+- **Overall meter (`_OverallMeter`, `lib/game/ballot.dart`):** The post-match *Genel puan* control. Ten rising bars, tap or drag to scrub, with a large `BarlowCondensed` readout and a plain-language anchor (`Zayıf kaldı`, `İyi oynadı`, `Maçın yıldızı`). Tone follows the score: `--danger` below 5, `--warning` 5–6, `--accent` 7+. Skill pickers sit in a collapsed, optional *Özellik puanları* panel below it.
+- **MVP step:** The ballot always ends on *Maçın oyuncusu kim?*, a 2–3 column grid of player tiles. The chosen tile gets a `2px --warning` border, a warning tint and a trophy badge on the avatar; the footer repeats the choice. Gold (`--warning`) is reserved for MVP across the app.
 - **`TenPointBar` (`lib/widgets.dart`):** Horizontal **10-segment stadium meter** with fractional boundary fill and right-aligned tabular `BarlowCondensed` Turkish-comma readout (e.g. `8,5` or `8,45`).
 
 ---

@@ -37,7 +37,7 @@ Future<bool> openMatchBallot(
   final (saved, matchGoals) = await (
     db
         .from('match_ratings')
-        .select('target_member_id,attributes,is_mvp_vote')
+        .select('target_member_id,score,attributes,is_mvp_vote')
         .eq('group_id', match['group_id'])
         .eq('match_id', match['id'])
         .eq('voter_member_id', voter),
@@ -72,23 +72,44 @@ class _Ballot extends StatefulWidget {
   State<_Ballot> createState() => _BallotState();
 }
 
+/// Plain-language anchor for an overall 1–10 match rating.
+String _overallLabel(int score) => switch (score) {
+  <= 2 => 'Kötü günündeydi',
+  <= 4 => 'Zayıf kaldı',
+  <= 6 => 'İdare eder',
+  <= 8 => 'İyi oynadı',
+  9 => 'Çok iyiydi',
+  _ => 'Maçın yıldızı',
+};
+
+Color _overallColor(Palette c, num score) =>
+    score < 5 ? c.danger : (score < 7 ? c.warning : c.accent);
+
+const _ease = Cubic(0.23, 1, 0.32, 1);
+
 class _BallotState extends State<_Ballot> {
+  final _overall = <String, int>{};
   final _scores = <String, Map<String, int>>{};
   late final Map<String, _Tally> _stats = _memberStats(widget.goals);
-  final _expanded = <String>{};
+  final _detailed = <String>{};
   String? _mvp;
   int _index = 0;
   int _direction = 1;
-  bool _fastMode = false;
   bool _showMissing = false;
   bool _changed = false;
   bool _submitting = false;
 
   List<Json> get players => widget.players;
-  bool _done(Json row) => _scores[row['member_id']]!.length == skills.length;
-  bool _partial(Json row) {
-    final len = _scores[row['member_id']]!.length;
+  String _id(Json row) => row['member_id'] as String;
+  bool _done(Json row) => _overall.containsKey(_id(row));
+  bool _partialSkills(Json row) {
+    final len = _scores[_id(row)]!.length;
     return len > 0 && len < skills.length;
+  }
+
+  Map<String, int>? _skillsFor(Json row) {
+    final values = _scores[_id(row)]!;
+    return values.length == skills.length ? values : null;
   }
 
   static Map<String, _Tally> _memberStats(List<Json> events) {
@@ -112,7 +133,7 @@ class _BallotState extends State<_Ballot> {
   void initState() {
     super.initState();
     for (final row in players) {
-      final id = row['member_id'] as String;
+      final id = _id(row);
       final saved = widget.saved
           .where((r) => r['target_member_id'] == id)
           .firstOrNull;
@@ -122,45 +143,38 @@ class _BallotState extends State<_Ballot> {
           if (values?[key] is int && values[key] >= 1 && values[key] <= 10)
             key: values[key] as int,
       };
+      final score = saved?['score'];
+      if (score is num) {
+        _overall[id] = score.round().clamp(1, 10);
+      }
+      if (_scores[id]!.isNotEmpty) _detailed.add(id);
       if (saved?['is_mvp_vote'] == true) _mvp = id;
     }
     final first = players.indexWhere((row) => !_done(row));
     _index = first < 0 ? players.length : first;
   }
 
-  double? _averageFor(String id) {
-    final values = _scores[id]!;
-    if (values.length != skills.length) return null;
-    final total = values.values.reduce((a, b) => a + b);
-    return total / skills.length;
-  }
-
-  int? _uniformValueFor(String id) {
-    final values = _scores[id]!;
-    if (values.length != skills.length) return null;
-    final first = values.values.first;
-    return values.values.every((v) => v == first) ? first : null;
-  }
-
-  void _quickFill(String id, int score) {
+  void _setOverall(String id, int score) {
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
-      final map = _scores[id]!;
-      for (final key in skills.keys) {
-        map[key] = score;
-      }
+      _overall[id] = score;
       _showMissing = false;
       _changed = true;
     });
   }
 
   void _setSkill(String id, String key, int score) {
-    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _scores[id]![key] = score;
-      if (_scores[id]!.length == skills.length) {
-        _showMissing = false;
-      }
+      _changed = true;
+    });
+  }
+
+  void _toggleMvp(String id) {
+    if (_submitting) return;
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _mvp = _mvp == id ? null : id;
       _changed = true;
     });
   }
@@ -174,8 +188,7 @@ class _BallotState extends State<_Ballot> {
   }
 
   void _advance() {
-    final current = players[_index];
-    if (!_done(current)) {
+    if (!_done(players[_index])) {
       unawaited(HapticFeedback.lightImpact());
       setState(() => _showMissing = true);
       return;
@@ -186,13 +199,15 @@ class _BallotState extends State<_Ballot> {
   void _skip() {
     final prevIndex = _index;
     final row = players[prevIndex];
-    final id = row['member_id'] as String;
+    final id = _id(row);
     final prevScores = Map<String, int>.from(_scores[id]!);
+    final prevOverall = _overall[id];
     final prevMvp = _mvp;
     final playerLabel = _name(row);
     setState(() {
       if (_mvp == id) _mvp = null;
       _scores[id]!.clear();
+      _overall.remove(id);
       _changed = true;
       _direction = 1;
       _index++;
@@ -212,10 +227,10 @@ class _BallotState extends State<_Ballot> {
                 _scores[id]!
                   ..clear()
                   ..addAll(prevScores);
+                if (prevOverall != null) _overall[id] = prevOverall;
                 _mvp = prevMvp;
                 _direction = -1;
                 _index = prevIndex;
-                _showMissing = false;
               });
             },
           ),
@@ -225,13 +240,13 @@ class _BallotState extends State<_Ballot> {
 
   Future<void> _submit({bool skipAll = false}) async {
     final selected = skipAll ? <Json>[] : players.where(_done).toList();
-    final partials = skipAll ? <Json>[] : players.where(_partial).toList();
+    final partials = selected.where(_partialSkills).toList();
     if (partials.isNotEmpty &&
         !await confirm(
           context,
-          'Eksik puanlar var',
-          '${partials.length} oyuncu için tüm özellikler seçilmedi. Eksik puanlar kaydedilmeden devam edilsin mi?',
-          label: 'Eksikleri atlayıp gönder',
+          'Özellik puanları yarım kaldı',
+          '${partials.length} oyuncunun özellik puanları eksik. Genel puanlar gönderilir, yarım kalan özellik puanları kaydedilmez.',
+          label: 'Yine de gönder',
         )) {
       return;
     }
@@ -256,9 +271,10 @@ class _BallotState extends State<_Ballot> {
           'p_ratings': [
             for (final row in selected)
               {
-                'target_member_id': row['member_id'],
-                'attributes': _scores[row['member_id']],
-                'is_mvp_vote': row['member_id'] == _mvp,
+                'target_member_id': _id(row),
+                'overall': _overall[_id(row)],
+                'attributes': _skillsFor(row),
+                'is_mvp_vote': _id(row) == _mvp,
               },
           ],
         },
@@ -289,34 +305,43 @@ class _BallotState extends State<_Ballot> {
     if (t == null || (t.goals == 0 && t.assists == 0)) {
       return const SizedBox.shrink();
     }
-    Widget pill(String text, {bool highlight = false}) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: highlight ? c.tint(c.accent) : c.field,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: highlight ? c.accent.withValues(alpha: 0.35) : c.line,
-        ),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: highlight ? c.accent : c.secondary,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
+    Widget pill(IconData icon, String text, {bool highlight = false}) =>
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: highlight ? c.tint(c.accent) : c.field,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: highlight ? c.accent.withValues(alpha: 0.35) : c.line,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 12, color: highlight ? c.accent : c.secondary),
+              const SizedBox(width: 4),
+              Text(
+                text,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: highlight ? c.accent : c.secondary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        );
 
     return Padding(
-      padding: const EdgeInsets.only(top: 5),
+      padding: const EdgeInsets.only(top: 6),
       child: Wrap(
         spacing: 6,
         runSpacing: 4,
         children: [
-          if (t.goals > 0) pill('${t.goals} gol', highlight: true),
-          if (t.assists > 0) pill('${t.assists} asist'),
+          if (t.goals > 0)
+            pill(LucideIcons.goal, '${t.goals} gol', highlight: true),
+          if (t.assists > 0) pill(LucideIcons.footprints, '${t.assists} asist'),
         ],
       ),
     );
@@ -328,6 +353,7 @@ class _BallotState extends State<_Ballot> {
     final review = _index == players.length;
     final count = players.where(_done).length;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final mvpRow = players.where((p) => _id(p) == _mvp).firstOrNull;
     return PopScope<bool>(
       canPop: !_changed && !_submitting,
       onPopInvokedWithResult: _exit,
@@ -338,7 +364,7 @@ class _BallotState extends State<_Ballot> {
             icon: const Icon(LucideIcons.arrowLeft),
             onPressed: () => Navigator.maybePop(context),
           ),
-          title: Text(review ? 'Oylarını gözden geçir' : 'Oyuncuları puanla'),
+          title: Text(review ? 'Maçın oyuncusu' : 'Oyuncuları puanla'),
         ),
         body: SafeArea(
           top: false,
@@ -346,106 +372,41 @@ class _BallotState extends State<_Ballot> {
             children: [
               _constrainWidth(
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '$count / ${players.length} oyuncu puanlandı',
-                              style: TextStyle(
-                                color: c.secondary,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (!review)
-                            TextButton(
-                              onPressed: _submitting
-                                  ? null
-                                  : () => _stepTo(players.length),
-                              child: const Text('Tümünü gör'),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      LinearProgressIndicator(
-                        value: count / players.length,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                      if (!review) ...[
-                        const SizedBox(height: 10),
-                        SegmentedButton<bool>(
-                          showSelectedIcon: false,
-                          segments: const [
-                            ButtonSegment<bool>(
-                              value: false,
-                              icon: Icon(
-                                LucideIcons.slidersHorizontal,
-                                size: 16,
-                              ),
-                              label: Text('Detaylı mod'),
-                            ),
-                            ButtonSegment<bool>(
-                              value: true,
-                              icon: Icon(LucideIcons.zap, size: 16),
-                              label: Text('Hızlı mod'),
-                            ),
-                          ],
-                          selected: {_fastMode},
-                          onSelectionChanged: _submitting
-                              ? null
-                              : (selection) => setState(() {
-                                  _fastMode = selection.first;
-                                  _showMissing = false;
-                                }),
-                        ),
-                      ],
-                    ],
-                  ),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                  child: _progress(review, count),
                 ),
               ),
               Expanded(
-                child: review
-                    ? SingleChildScrollView(
-                        padding: _pad,
-                        child: _constrainWidth(_review()),
-                      )
-                    : _fastMode
-                    ? SingleChildScrollView(
-                        padding: _pad,
-                        child: _constrainWidth(_fastList()),
-                      )
-                    : AnimatedSwitcher(
-                        duration: reduceMotion
-                            ? Duration.zero
-                            : const Duration(milliseconds: 180),
-                        switchInCurve: const Cubic(0.23, 1, 0.32, 1),
-                        switchOutCurve: const Cubic(0.23, 1, 0.32, 1),
-                        transitionBuilder: (child, animation) {
-                          if (reduceMotion) return child;
-                          final slide = Tween<Offset>(
-                            begin: Offset(_direction * 0.03, 0),
-                            end: Offset.zero,
-                          ).animate(animation);
-                          return FadeTransition(
-                            opacity: animation,
-                            child: SlideTransition(
-                              position: slide,
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: SingleChildScrollView(
-                          key: ValueKey(_index),
-                          padding: _pad,
-                          child: _constrainWidth(_rate(players[_index])),
-                        ),
-                      ),
+                child: AnimatedSwitcher(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  switchInCurve: _ease,
+                  switchOutCurve: _ease,
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: Alignment.topCenter,
+                    fit: StackFit.expand,
+                    children: [...previous, ?current],
+                  ),
+                  transitionBuilder: (child, animation) {
+                    if (reduceMotion) return child;
+                    final slide = Tween<Offset>(
+                      begin: Offset(_direction * 0.04, 0),
+                      end: Offset.zero,
+                    ).animate(animation);
+                    return FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(position: slide, child: child),
+                    );
+                  },
+                  child: SingleChildScrollView(
+                    key: ValueKey(_index),
+                    padding: _pad,
+                    child: _constrainWidth(
+                      review ? _mvpStep(count) : _rate(players[_index]),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -462,38 +423,44 @@ class _BallotState extends State<_Ballot> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               child: _constrainWidth(
                 review
-                    ? ActionButton(
-                        count == 0 ? 'Puan vermeden bitir' : 'Oylarımı gönder',
-                        icon: LucideIcons.check,
-                        loading: _submitting,
-                        onPressed: _submitting ? null : _submit,
-                      )
-                    : _fastMode
-                    ? Row(
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (!players.any(_done))
-                            TextButton(
-                              onPressed: _submitting
-                                  ? null
-                                  : () async {
-                                      try {
-                                        await _submit(skipAll: true);
-                                      } catch (e) {
-                                        if (context.mounted) {
-                                          toast(context, errorText(e));
-                                        }
-                                      }
-                                    },
-                              child: const Text('Puan vermeden bitir'),
+                          if (mvpRow != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    LucideIcons.trophy,
+                                    size: 16,
+                                    color: c.warning,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      'Maçın oyuncusu: ${_name(mvpRow)}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          Expanded(
-                            child: ActionButton(
-                              'Gözden geçir',
-                              icon: LucideIcons.arrowRight,
-                              onPressed: _submitting
-                                  ? null
-                                  : () async => _stepTo(players.length),
-                            ),
+                          ActionButton(
+                            count == 0
+                                ? 'Puan vermeden bitir'
+                                : mvpRow == null
+                                ? 'MVP seçmeden gönder'
+                                : 'Oylarımı gönder',
+                            icon: LucideIcons.check,
+                            secondary: count > 0 && mvpRow == null,
+                            loading: _submitting,
+                            onPressed: _submitting ? null : _submit,
                           ),
                         ],
                       )
@@ -515,8 +482,11 @@ class _BallotState extends State<_Ballot> {
                           Expanded(
                             child: ActionButton(
                               _index == players.length - 1
-                                  ? 'Gözden geçir'
+                                  ? 'MVP seçimine geç'
                                   : 'Sonraki oyuncu',
+                              icon: _index == players.length - 1
+                                  ? LucideIcons.trophy
+                                  : null,
                               secondary: !_done(players[_index]),
                               onPressed: _submitting
                                   ? null
@@ -533,38 +503,124 @@ class _BallotState extends State<_Ballot> {
     );
   }
 
+  Widget _progress(bool review, int count) {
+    final c = context.c;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                review
+                    ? '$count / ${players.length} oyuncuya puan verdin'
+                    : '${_index + 1}. oyuncu · toplam ${players.length}',
+                style: TextStyle(
+                  color: c.secondary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            if (!review)
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: c.warning),
+                onPressed: _submitting ? null : () => _stepTo(players.length),
+                icon: const Icon(LucideIcons.trophy, size: 16),
+                label: const Text('MVP seç'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            for (final (i, p) in players.indexed)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 3),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    curve: _ease,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: _done(p)
+                          ? c.accent
+                          : (i == _index ? c.secondary : c.pressed),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(width: 4),
+            Icon(
+              LucideIcons.trophy,
+              size: 15,
+              color: _mvp != null
+                  ? c.warning
+                  : (review ? c.secondary : c.muted),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _rate(Json row) {
     final c = context.c;
-    final id = row['member_id'] as String;
-    final values = _scores[id]!;
+    final id = _id(row);
     final member = row['group_members'] as Json?;
     final profile = member?['profiles'];
-    final avg = _averageFor(id);
-    final uniform = _uniformValueFor(id);
-    final missingCount = skills.length - values.length;
+    final overall = _overall[id];
+    final tone = overall == null ? c.muted : _overallColor(c, overall);
+    final side = row['team'] as String?;
+    final kit = side == null
+        ? null
+        : _color(widget.match['team_${side.toLowerCase()}_color'] as String?);
+    final missing = _showMissing && overall == null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            PersonAvatar(_name(row), url: profile?['avatar_url'], size: 50),
-            const SizedBox(width: 12),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                PersonAvatar(_name(row), url: profile?['avatar_url'], size: 64),
+                if (kit != null)
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: kit,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.ground, width: 3),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     _name(row),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 21,
+                      fontSize: 22,
                       fontWeight: FontWeight.w700,
+                      height: 1.15,
                     ),
                   ),
+                  const SizedBox(height: 2),
                   Text(
                     [
-                      if (row['team'] != null) _team(widget.match, row['team']),
+                      if (side != null) _team(widget.match, side),
                       profile?['primary_position'] ??
                           member?['guest_position'] ??
                           'ORT',
@@ -575,115 +631,92 @@ class _BallotState extends State<_Ballot> {
                 ],
               ),
             ),
-            if (avg != null)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
+            if (_mvp == id)
+              Tooltip(
+                message: 'Maçın oyuncusu seçimin',
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: c.tint(c.warning),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(LucideIcons.trophy, size: 18, color: c.warning),
                 ),
-                decoration: BoxDecoration(
-                  color: c.tint(c.accent),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: c.accent.withValues(alpha: 0.35)),
-                ),
-                child: Text(_number(avg), style: board(22, color: c.accent)),
               ),
           ],
         ),
-        const SizedBox(height: 18),
-        Panel(
-          padding: const EdgeInsets.all(14),
+        const SizedBox(height: 20),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: _ease,
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          decoration: BoxDecoration(
+            color: missing ? c.tint(c.warning) : c.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: missing ? c.warning : c.line,
+              width: missing ? 1.5 : 1,
+            ),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Icon(LucideIcons.zap, size: 16, color: c.accent),
-                  const SizedBox(width: 6),
-                  const Expanded(
-                    child: Text(
-                      'Hızlı puanla',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Genel puan',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          missing
+                              ? 'Devam etmek için bir puan seç ya da Atla.'
+                              : overall == null
+                              ? 'Bu maçtaki performansı nasıldı?'
+                              : _overallLabel(overall),
+                          style: TextStyle(
+                            fontWeight: overall == null
+                                ? FontWeight.w400
+                                : FontWeight.w700,
+                            color: missing
+                                ? c.ink
+                                : (overall == null ? c.secondary : tone),
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  Text(
+                    overall?.toString() ?? '–',
+                    style: board(54, color: tone).copyWith(height: 0.95),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, bottom: 6),
+                    child: Text('/10', style: board(17, color: c.muted)),
                   ),
                 ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                'Tüm özellikleri tek dokunuşla doldurur.',
-                style: TextStyle(fontSize: 12.5, color: c.muted),
-              ),
-              const SizedBox(height: 10),
-              TenPointPicker(
-                value: uniform,
+              const SizedBox(height: 14),
+              _OverallMeter(
+                value: overall,
                 enabled: !_submitting,
-                onChanged: (n) => _quickFill(id, n),
+                onChanged: (n) => _setOverall(id, n),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 18),
-        Text(
-          'Özellik bazlı ince ayar (1–10 puan):',
-          style: TextStyle(color: c.secondary, fontSize: 14),
-        ),
-        if (_showMissing && missingCount > 0) ...[
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: c.tint(c.warning),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: c.warning.withValues(alpha: 0.45)),
-            ),
-            child: Row(
-              children: [
-                Icon(LucideIcons.triangleAlert, size: 16, color: c.warning),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Devam etmek için eksik $missingCount özelliği puanla veya Atla ile geç.',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: c.ink,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        const SizedBox(height: 12),
+        _skillPanel(id),
         _gap,
-        for (final skill in skills.entries) ...[
-          Builder(
-            builder: (context) {
-              final missing = _showMissing && values[skill.key] == null;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: missing ? c.tint(c.warning) : c.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: missing ? c.warning : c.line,
-                    width: missing ? 1.5 : 1,
-                  ),
-                ),
-                child: TenPointPicker(
-                  label: skill.value,
-                  value: values[skill.key],
-                  enabled: !_submitting,
-                  onChanged: (n) => _setSkill(id, skill.key, n),
-                ),
-              );
-            },
-          ),
-        ],
         if (!players.any(_done))
           TextButton(
             onPressed: _submitting
@@ -697,373 +730,451 @@ class _BallotState extends State<_Ballot> {
                   },
             child: const Text('Puan vermeden bitir'),
           ),
-        Text(
-          'Oyların gizli kalır. Yalnızca ortalamalar ve toplam oy sayısı açıklanır.',
-          style: TextStyle(color: c.secondary, fontSize: 13.5),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(LucideIcons.lock, size: 14, color: c.muted),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Oyların gizli kalır. Yalnızca ortalamalar ve toplam oy sayısı açıklanır.',
+                style: TextStyle(color: c.muted, fontSize: 13),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _fastList() {
+  Widget _skillPanel(String id) {
     final c = context.c;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Her oyuncu için tek dokunuşla 1–10 puan ver. İstersen İnce ayar ile 5 özelliği ayrı ayrı düzenleyebilirsin.',
-          style: TextStyle(color: c.secondary, fontSize: 14),
+    final open = _detailed.contains(id);
+    final values = _scores[id]!;
+    final partial = values.isNotEmpty && values.length < skills.length;
+    return AnimatedSize(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: _ease,
+      alignment: Alignment.topCenter,
+      child: Container(
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: partial ? c.warning : c.line),
         ),
-        _gap,
-        for (final row in players)
-          Builder(
-            builder: (context) {
-              final id = row['member_id'] as String;
-              final values = _scores[id]!;
-              final member = row['group_members'] as Json?;
-              final profile = member?['profiles'];
-              final avg = _averageFor(id);
-              final uniform = _uniformValueFor(id);
-              final isExpanded = _expanded.contains(id);
-              final partial = _partial(row);
-
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Panel(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () => setState(() {
+                  open ? _detailed.remove(id) : _detailed.add(id);
+                }),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                  child: Row(
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          PersonAvatar(
-                            _name(row),
-                            url: profile?['avatar_url'],
-                            size: 40,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _name(row),
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  [
-                                    if (row['team'] != null)
-                                      _team(widget.match, row['team']),
-                                    profile?['primary_position'] ??
-                                        member?['guest_position'] ??
-                                        'ORT',
-                                  ].join(' · '),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: c.secondary,
-                                  ),
-                                ),
-                                _statPills(id),
-                              ],
-                            ),
-                          ),
-                          if (avg != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: c.tint(c.accent),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: c.accent.withValues(alpha: 0.35),
-                                ),
-                              ),
-                              child: Text(
-                                '${_number(avg)} / 10',
-                                style: board(16, color: c.accent),
-                              ),
-                            )
-                          else if (partial)
-                            Text(
-                              '${values.length}/5 eksik',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: c.warning,
-                              ),
-                            ),
-                        ],
+                      Icon(
+                        LucideIcons.slidersHorizontal,
+                        size: 18,
+                        color: c.secondary,
                       ),
-                      const SizedBox(height: 12),
-                      TenPointPicker(
-                        value: uniform,
-                        enabled: !_submitting,
-                        onChanged: (n) => _quickFill(id, n),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 38),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              foregroundColor: c.secondary,
-                            ),
-                            onPressed: () => setState(() {
-                              if (isExpanded) {
-                                _expanded.remove(id);
-                              } else {
-                                _expanded.add(id);
-                              }
-                            }),
-                            icon: Icon(
-                              isExpanded
-                                  ? LucideIcons.chevronUp
-                                  : LucideIcons.slidersHorizontal,
-                              size: 15,
-                            ),
-                            label: Text(isExpanded ? 'Gizle' : 'İnce ayar'),
-                          ),
-                          const Spacer(),
-                          if (values.isNotEmpty)
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(48, 38),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                foregroundColor: c.secondary,
-                              ),
-                              onPressed: _submitting
-                                  ? null
-                                  : () => setState(() {
-                                      if (_mvp == id) _mvp = null;
-                                      values.clear();
-                                      _changed = true;
-                                    }),
-                              child: const Text('Temizle'),
-                            ),
-                        ],
-                      ),
-                      if (isExpanded) ...[
-                        const Divider(height: 16),
-                        for (final skill in skills.entries) ...[
-                          TenPointPicker(
-                            label: skill.value,
-                            value: values[skill.key],
-                            enabled: !_submitting,
-                            onChanged: (n) => _setSkill(id, skill.key, n),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-      ],
-    );
-  }
-
-  Widget _review() {
-    final c = context.c;
-    final partials = players.where(_partial).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'İstersen puanladığın bir oyuncuyu maçın oyuncusu (MVP) seç. Puanları düzenlemek için kaleme dokun.',
-          style: TextStyle(color: c.secondary),
-        ),
-        if (partials.isNotEmpty) ...[
-          _gap,
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: c.tint(c.warning),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: c.warning.withValues(alpha: 0.45)),
-            ),
-            child: Row(
-              children: [
-                Icon(LucideIcons.triangleAlert, size: 17, color: c.warning),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${partials.length} oyuncu yarım puanlandı. Tamamlanmayan oyuncular gönderilmez.',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: c.ink,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(48, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  onPressed: () {
-                    final idx = players.indexOf(partials.first);
-                    if (idx >= 0) {
-                      setState(() {
-                        _fastMode = false;
-                        _index = idx;
-                        _showMissing = true;
-                      });
-                    }
-                  },
-                  child: const Text('Tamamla'),
-                ),
-              ],
-            ),
-          ),
-        ],
-        _gap,
-        Panel(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              for (final (i, p) in players.indexed)
-                Builder(
-                  builder: (context) {
-                    final id = p['member_id'] as String;
-                    final member = p['group_members'] as Json?;
-                    final profile = member?['profiles'];
-                    final done = _done(p);
-                    final partial = _partial(p);
-                    final isMvp = _mvp == id;
-                    final avg = _averageFor(id);
-
-                    void toggleMvp() {
-                      if (_submitting || !done) return;
-                      unawaited(HapticFeedback.selectionClick());
-                      setState(() {
-                        _mvp = isMvp ? null : id;
-                        _changed = true;
-                      });
-                    }
-
-                    return DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: i > 0
-                            ? Border(top: BorderSide(color: c.line))
-                            : null,
-                      ),
-                      child: ListTile(
-                        tileColor: partial || isMvp ? c.tint(c.warning) : null,
-                        onTap: done ? toggleMvp : null,
-                        leading: PersonAvatar(
-                          _name(p),
-                          url: profile?['avatar_url'],
-                          size: 36,
-                        ),
-                        title: Text(
-                          _name(p),
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: done
-                            ? Text(
-                                '${_number(avg!)} / 10',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: c.secondary,
-                                ),
-                              )
-                            : partial
-                            ? Text(
-                                'Eksik puan (${_scores[id]!.length}/5) · tamamlanmalı',
-                                style: TextStyle(
-                                  color: c.warning,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              )
-                            : const Text('Puan verilmedi'),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (done)
-                              Semantics(
-                                button: true,
-                                selected: isMvp,
-                                label: '${_name(p)} MVP seç',
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(999),
-                                  onTap: toggleMvp,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isMvp ? c.warning : c.field,
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(
-                                        color: isMvp ? c.warning : c.strong,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          LucideIcons.award,
-                                          size: 14,
-                                          color: isMvp
-                                              ? (c.dark
-                                                    ? c.ground
-                                                    : Colors.white)
-                                              : c.secondary,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          'MVP',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: isMvp
-                                                ? (c.dark
-                                                      ? c.ground
-                                                      : Colors.white)
-                                                : c.secondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
+                            const Text(
+                              'Özellik puanları',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
                               ),
-                            IconButton(
-                              tooltip: '${_name(p)} puanlarını düzenle',
-                              icon: const Icon(LucideIcons.pencil, size: 18),
-                              onPressed: _submitting
-                                  ? null
-                                  : () => setState(() {
-                                      _fastMode = false;
-                                      _direction = -1;
-                                      _index = i;
-                                      _showMissing = partial;
-                                    }),
+                            ),
+                            Text(
+                              values.isEmpty
+                                  ? 'İsteğe bağlı · oyuncu kartını günceller'
+                                  : partial
+                                  ? '${values.length}/5 seçildi · kaydetmek için beşini de seç'
+                                  : '5/5 seçildi · oyuncu kartına işlenecek',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: partial ? c.warning : c.muted,
+                              ),
                             ),
                           ],
                         ),
                       ),
-                    );
-                  },
+                      Icon(
+                        open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                        size: 20,
+                        color: c.secondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (open)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Divider(height: 1, color: c.line),
+                    const SizedBox(height: 12),
+                    for (final skill in skills.entries) ...[
+                      TenPointPicker(
+                        label: skill.value,
+                        value: values[skill.key],
+                        enabled: !_submitting,
+                        onChanged: (n) => _setSkill(id, skill.key, n),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    if (values.isNotEmpty)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: _submitting
+                              ? null
+                              : () => setState(() {
+                                  values.clear();
+                                  _changed = true;
+                                }),
+                          child: const Text('Özellik puanlarını temizle'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mvpStep(int count) {
+    final c = context.c;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: c.tint(c.warning),
+                shape: BoxShape.circle,
+                border: Border.all(color: c.warning.withValues(alpha: 0.4)),
+              ),
+              child: Icon(LucideIcons.trophy, size: 26, color: c.warning),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Maçın oyuncusu kim?',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Puan verdiğin oyunculardan birini seç. Oyun gizli kalır.',
+                    style: TextStyle(color: c.secondary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        LayoutBuilder(
+          builder: (context, bounds) {
+            final columns = bounds.maxWidth >= 520 ? 3 : 2;
+            const spacing = 10.0;
+            final width = (bounds.maxWidth - spacing * (columns - 1)) / columns;
+            return Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: [
+                for (final (i, p) in players.indexed)
+                  SizedBox(width: width, child: _mvpTile(p, i)),
+              ],
+            );
+          },
+        ),
+        if (count < players.length) ...[
+          _gap,
+          Text(
+            'Puan vermediğin oyuncular gönderilmez. Puanlamak için kartına dokun.',
+            style: TextStyle(color: c.muted, fontSize: 13),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _mvpTile(Json p, int index) {
+    final c = context.c;
+    final id = _id(p);
+    final done = _done(p);
+    final selected = _mvp == id;
+    final overall = _overall[id];
+    final profile = (p['group_members'] as Json?)?['profiles'];
+    final goals = _stats[id]?.goals ?? 0;
+    final gold = c.warning;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: done
+          ? '${_name(p)}, maçın oyuncusu olarak seç'
+          : '${_name(p)}, puanlanmadı, puan ver',
+      child: PressableScale(
+        enabled: !_submitting,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: _ease,
+          decoration: BoxDecoration(
+            color: selected ? c.tint(gold) : c.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? gold : c.line,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: _submitting
+                  ? null
+                  : done
+                  ? () => _toggleMvp(id)
+                  : () => _stepTo(index),
+              child: Stack(
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(10, 16, 10, 12),
+                    child: Column(
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Opacity(
+                              opacity: done ? 1 : 0.55,
+                              child: PersonAvatar(
+                                _name(p),
+                                url: profile?['avatar_url'],
+                                size: 56,
+                              ),
+                            ),
+                            if (selected)
+                              Positioned(
+                                right: -6,
+                                top: -6,
+                                child: Container(
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    color: gold,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: c.surface,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    LucideIcons.trophy,
+                                    size: 13,
+                                    color: kitInk(gold),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _name(p),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        if (done)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                '$overall',
+                                style: board(
+                                  20,
+                                  color: _overallColor(c, overall!),
+                                ),
+                              ),
+                              Text(
+                                ' /10',
+                                style: TextStyle(fontSize: 12, color: c.muted),
+                              ),
+                              if (goals > 0) ...[
+                                const SizedBox(width: 8),
+                                Icon(
+                                  LucideIcons.goal,
+                                  size: 13,
+                                  color: c.secondary,
+                                ),
+                                Text(
+                                  ' $goals',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: c.secondary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          )
+                        else
+                          Text(
+                            'Puan ver',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: c.accent,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (done)
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: IconButton(
+                        tooltip: '${_name(p)} puanını düzenle',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          LucideIcons.pencil,
+                          size: 15,
+                          color: c.muted,
+                        ),
+                        onPressed: _submitting ? null : () => _stepTo(index),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ten rising bars for the overall 1–10 rating. Tap a bar or drag across.
+class _OverallMeter extends StatelessWidget {
+  const _OverallMeter({
+    required this.value,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final int? value;
+  final ValueChanged<int> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final tone = value == null ? c.accent : _overallColor(c, value!);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 160);
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        void pick(double dx) {
+          final n = (dx / bounds.maxWidth * 10).ceil().clamp(1, 10);
+          if (n == value) return;
+          unawaited(HapticFeedback.selectionClick());
+          onChanged(n);
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: enabled ? (d) => pick(d.localPosition.dx) : null,
+          onHorizontalDragStart: enabled
+              ? (d) => pick(d.localPosition.dx)
+              : null,
+          onHorizontalDragUpdate: enabled
+              ? (d) => pick(d.localPosition.dx)
+              : null,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (int n = 1; n <= 10; n++)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: value == n,
+                    label: 'Genel puan $n / 10',
+                    excludeSemantics: true,
+                    onTap: enabled ? () => onChanged(n) : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AnimatedContainer(
+                            duration: duration,
+                            curve: _ease,
+                            height: 24 + n * 5.5,
+                            decoration: BoxDecoration(
+                              color: value != null && n <= value!
+                                  ? tone.withValues(
+                                      alpha: n == value ? 1 : 0.55,
+                                    )
+                                  : c.field,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: value != null && n <= value!
+                                    ? tone
+                                    : c.line,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '$n',
+                            style: board(
+                              15,
+                              color: n == value ? tone : c.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }
@@ -1073,10 +1184,107 @@ class _Results extends StatelessWidget {
   final List<Json> players;
   final Json weights;
 
+  Widget _podium(BuildContext context) {
+    final c = context.c;
+    const ranks = [1, 0, 2];
+    const heights = [72.0, 100.0, 54.0];
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        for (final (slot, rank) in ranks.indexed)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Semantics(
+                button: true,
+                label:
+                    '${rank + 1}. ${players[rank]['display_name']}, ${_number(players[rank]['total_points'] as num, 1)} puan',
+                excludeSemantics: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _details(context, players[rank]),
+                  child: Column(
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          PersonAvatar(
+                            players[rank]['display_name'],
+                            url: players[rank]['avatar_url'],
+                            size: rank == 0 ? 60 : 48,
+                          ),
+                          if (players[rank]['is_mvp'] == true)
+                            Positioned(
+                              right: -5,
+                              top: -5,
+                              child: Container(
+                                width: 24,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  color: c.warning,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: c.ground, width: 2),
+                                ),
+                                child: Icon(
+                                  LucideIcons.trophy,
+                                  size: 12,
+                                  color: kitInk(c.warning),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        players[rank]['display_name'],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        '${_number(players[rank]['total_points'] as num, 1)} puan',
+                        style: board(15, color: c.secondary),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        height: heights[slot],
+                        width: double.infinity,
+                        alignment: Alignment.topCenter,
+                        padding: const EdgeInsets.only(top: 6),
+                        decoration: BoxDecoration(
+                          color: rank == 0 ? c.tint(c.accent) : c.field,
+                          border: Border.all(
+                            color: rank == 0
+                                ? c.accent.withValues(alpha: 0.4)
+                                : c.line,
+                          ),
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(10),
+                          ),
+                        ),
+                        child: Text(
+                          '${rank + 1}',
+                          style: board(
+                            rank == 0 ? 30 : 24,
+                            color: rank == 0 ? c.accent : c.secondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Panel(
+    final list = Panel(
       padding: EdgeInsets.zero,
       child: Column(
         children: [
@@ -1122,11 +1330,17 @@ class _Results extends StatelessWidget {
                         decimals: 1,
                         accentColor: p['is_mvp'] == true ? c.warning : null,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${_number((p['avg_rating'] as num?) ?? 0)} / 10  ·  ${p['mvp_votes']} MVP oyu',
-                        style: TextStyle(fontSize: 12.5, color: c.secondary),
-                      ),
+                      if (((p['mvp_votes'] as num?) ?? 0) > 0) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          '${p['mvp_votes']} MVP oyu',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: c.warning,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1139,12 +1353,17 @@ class _Results extends StatelessWidget {
         ],
       ),
     );
+    if (players.length < 3) return list;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [_podium(context), const SizedBox(height: 14), list],
+    );
   }
 
   void _details(BuildContext context, Json p) {
     final avg = (p['avg_rating'] as num?)?.toDouble() ?? 0;
     final items = [
-      ('Oy ortalaması (10 üzerinden)', avg, 'rating'),
+      ('Genel puan ortalaması', avg, 'rating'),
       ('Gol', (p['goals'] as num?) ?? 0, 'goal'),
       ('Asist', (p['assists'] as num?) ?? 0, 'assist'),
       ('Galibiyet', p['won'] == true ? 1 : 0, 'win'),
