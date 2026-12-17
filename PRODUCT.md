@@ -29,7 +29,7 @@ Groups start without a season. An owner or admin can set a name, start date and 
 
 ## After a match
 
-Organizers enter goals and assists for the whole lineup and save once. The official score is confirmed separately. For the latest completed, scored match with voting still open, ask participating players to rate others on launch or resume. Dismissing a prompt keeps the ballot available from the match. Players can skip individuals, skip everyone or choose an MVP from the players they rated. An empty response counts toward closing the vote and never becomes a zero rating.
+Organizers enter goals and assists for the whole lineup and save once. The official score is confirmed separately. For the latest completed, scored match with voting still open, ask participating players to rate others on launch or resume. Dismissing a prompt keeps the ballot available from the match. Each rated player gets one **overall rating (Genel puan)** from 1 to 10; it drives match points, averages and form. The five skill scores are an optional breakdown that only updates player cards. The ballot ends on a dedicated *Maçın oyuncusu* step where players pick an MVP from the players they rated. Players can skip individuals or skip everyone. An empty response counts toward closing the vote and never becomes a zero rating.
 
 A goalkeeper slot or a primary goalkeeper position excludes the player from receiving skill ratings. Goalkeepers can still vote. Outfield ratings use pace, shooting, passing, defending and physical ability on the **1–10 point scale**.
 
