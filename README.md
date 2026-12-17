@@ -49,7 +49,9 @@ The Vercel project **abonman** deploys pushes to `main` at [abonman.vercel.app](
 
 Shared links use `/davet/CODE` and `/mac/UUID`. A direct visit or refresh loads Flutter. Players can paste the same invitation code in the mobile app. Old `abonman://` links still work on installed devices.
 
-Installed apps open these HTTPS links directly. On iOS this uses Universal Links: the `applinks:abonman.vercel.app` entitlement and `web/.well-known/apple-app-site-association` for team J6KMZQ3J2M. On Android it uses App Links: an `autoVerify` intent filter and `web/.well-known/assetlinks.json`. That file lists only the SHA-256 of one development debug key. Add the release and Google Play signing fingerprints before Play distribution. Each developer's debug fingerprint is needed for local verification. Without the app, links open the web app. If you change the domain or bundle identifier, update both files, the entitlement and the manifest.
+Installed apps open these HTTPS links directly. iOS uses the `applinks:abonman.vercel.app` entitlement and `web/.well-known/apple-app-site-association` for team J6KMZQ3J2M. Android uses an `autoVerify` intent filter and `web/.well-known/assetlinks.json`. That file lists the SHA-256 fingerprints of two development signing certificates. Add the release and Google Play signing fingerprints before Play distribution. Each developer's debug fingerprint is needed for local verification. Without the app, links open the web app. If you change the domain or bundle identifier, update both files, the entitlement and the manifest.
+
+The [Kadrodayım artwork](assets/brand/app-icon.svg) is the source for the app mark, launcher and startup images. Keep the iOS app icons square and opaque. When replacing the artwork, update the web icon URLs in both `web/index.html` and `web/manifest.json` so returning players pick up the new images.
 
 ### iPhone and iPad
 
@@ -104,9 +106,9 @@ Players who took part get a prompt on launch or resume while voting is open. **�
 
 ## Backend maintainers only
 
-For existing installations on 0016, apply [0017_match_totals.sql](supabase/migrations/0017_match_totals.sql) followed by [0018_optional_field_ratings.sql](supabase/migrations/0018_optional_field_ratings.sql) before releasing this client. They add independent goal and assist counters, optional votes, the pending match lookup and five-skill calculations. Historical rating rows and linked goal records are preserved. Update both mobile clients for the new ballot. No environment or Edge Function changes are required.
+For existing installations, check the hosted migration history before applying missing [migrations](supabase/migrations) in order. This client requires [0021_overall_match_rating.sql](supabase/migrations/0021_overall_match_rating.sql) after 0019 and 0020. It accepts an overall score without a skill breakdown and preserves support for older ballots. Apply it once, before releasing the client. Replaying it would overwrite newer overall scores on detailed ballots.
 
-For a **new empty project** apply migrations 0001–0018 in order using the Supabase CLI, then deploy the functions from the repository root.
+For a **new empty project** apply migrations 0001–0021 in order using the Supabase CLI, then deploy the functions from the repository root.
 
 ```sh
 supabase login

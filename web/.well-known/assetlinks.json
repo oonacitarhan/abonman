@@ -5,7 +5,8 @@
       "namespace": "android_app",
       "package_name": "app.abonman.mobile",
       "sha256_cert_fingerprints": [
-        "01:04:6D:92:2B:9F:AA:CB:C6:2B:03:A6:07:71:5D:25:9F:34:43:F7:CF:6D:C8:78:3E:78:A1:58:D9:F6:AA:BD"
+        "01:04:6D:92:2B:9F:AA:CB:C6:2B:03:A6:07:71:5D:25:9F:34:43:F7:CF:6D:C8:78:3E:78:A1:58:D9:F6:AA:BD",
+        "31:D6:63:4C:EC:5F:55:D7:CC:11:91:0C:95:84:CB:A2:5F:79:CF:45:24:8F:C1:8B:96:BA:8A:30:83:9A:E4:C0"
       ]
     }
   }

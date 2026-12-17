@@ -518,6 +518,51 @@ void main() {
     expect(sent!['p_score_b'], 0);
   });
 
+  testWidgets('ballot keeps match-time positions after profile changes', (
+    tester,
+  ) async {
+    sent = null;
+    await render(
+      tester,
+      PostGameTab(
+        match: {
+          ...match,
+          'status': 'completed',
+          'score_a': 2,
+          'score_b': 1,
+          'voting_closes_at': '2099-01-01T12:00:00Z',
+        },
+        roster: [
+          ...roster.take(2),
+          {...roster[2], 'was_keeper': true},
+          {
+            ...roster[3],
+            'was_keeper': false,
+            'group_members': {
+              'profiles': {
+                'display_name': 'Oyuncu 3',
+                'primary_position': 'KL',
+              },
+            },
+          },
+        ],
+        refresh: () {},
+      ),
+    );
+    await tester.tap(find.text('Oyuncuları puanla'));
+    await tester.pumpAndSettle();
+    expect(find.text('Oyuncu 3'), findsOneWidget);
+    expect(find.text('Oyuncu 2'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('Genel puan 9 / 10'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MVP seçimine geç'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MVP seçmeden gönder'));
+    await tester.pumpAndSettle();
+    final ratings = (sent!['p_ratings'] as List).cast<Json>();
+    expect(ratings.single['target_member_id'], 'm3');
+  });
+
   testWidgets(
     'keeper can rate field players, excluding self, other keepers and no-shows',
     (tester) async {

@@ -68,8 +68,15 @@ void main() {
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = Size(capture ? 390 : 320, 760);
+      // Decode the bundled image before capturing the first sign-in frame.
+      const mark = AssetImage('assets/brand/kadrodayim.png');
+      await tester.pumpWidget(const SizedBox());
+      final context = tester.element(find.byType(SizedBox));
+      await tester.runAsync(() => precacheImage(mark, context));
       await tester.pumpWidget(preview(const AuthPage(), Brightness.dark));
       await tester.pumpAndSettle();
+      expect(find.image(mark), findsOneWidget);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
       await shot(tester, 'giris');
       await tester.tap(find.text('Giriş yap').last);
       await tester.pumpAndSettle();
