@@ -154,7 +154,11 @@ class _AuthPageState extends State<AuthPage> {
                   children: [
                     Row(
                       children: [
-                        Image.asset('assets/mark.png', width: 52, height: 52),
+                        Image.asset(
+                          'assets/brand/kadrodayim.png',
+                          width: 52,
+                          height: 52,
+                        ),
                         const SizedBox(width: 10),
                         const Text(
                           'Abonman',

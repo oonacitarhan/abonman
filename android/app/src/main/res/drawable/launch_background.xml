@@ -1,4 +1,10 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item><shape><solid android:color="#0B0F0D"/></shape></item>
-    <item><bitmap android:gravity="center" android:src="@mipmap/ic_launcher"/></item>
+    <item android:gravity="center" android:width="72dp" android:height="72dp">
+        <shape>
+            <solid android:color="@color/ic_launcher_background"/>
+            <corners android:radius="16dp"/>
+        </shape>
+    </item>
+    <item android:gravity="center" android:drawable="@drawable/ic_launcher_foreground"/>
 </layer-list>

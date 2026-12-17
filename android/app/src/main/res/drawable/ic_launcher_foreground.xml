@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Center the 256-unit artwork from assets/brand/app-icon.svg in the adaptive layer. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="384" android:viewportHeight="384">
+    <group android:translateX="64" android:translateY="64">
+        <path android:fillColor="#B8F838"
+            android:pathData="M100 44Q128 61 156 44L190 58Q195 60 199 66L226 108Q229 113 224 117L195 137Q191 140 188 136L177 122V202Q177 211 168 211H88Q79 211 79 202V122L68 136Q65 140 61 137L32 117Q27 113 30 108L57 66Q61 60 66 58Z"/>
+        <path android:fillColor="@color/ic_launcher_background"
+            android:pathData="M98 42Q128 56 158 42Q151 71 128 77Q105 71 98 42Z"/>
+        <path android:fillColor="#F2F6F3"
+            android:pathData="M92 47 102 43Q106 61 128 68Q150 61 154 43L164 47Q159 68 128 80Q97 68 92 47Z"/>
+        <path android:strokeColor="@color/ic_launcher_background" android:strokeWidth="8"
+            android:pathData="m37 95 39 27M219 95 180 122"/>
+        <path android:fillColor="@color/ic_launcher_background"
+            android:pathData="m90 137 13-13 17 16 34-36 13 13-47 50Z"/>
+    </group>
+</vector>

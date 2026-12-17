@@ -673,7 +673,11 @@ class _WebMenu extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: [
-                Image.asset('assets/mark.png', width: 38, height: 38),
+                Image.asset(
+                  'assets/brand/kadrodayim.png',
+                  width: 38,
+                  height: 38,
+                ),
                 const SizedBox(width: 10),
                 const Flexible(
                   child: FittedBox(

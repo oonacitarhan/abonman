@@ -32,7 +32,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/mark.png
+    - assets/brand/kadrodayim.png
   fonts:
     - family: Barlow
       fonts:

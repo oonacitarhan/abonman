@@ -1,13 +1,14 @@
 part of 'game.dart';
 
 bool _rateable(Json row, String voter) {
+  if (row['status'] != 'main' || row['member_id'] == voter) return false;
+  // The voting RPC uses the keeper status recorded at full time.
+  final wasKeeper = row['was_keeper'];
+  if (wasKeeper is bool) return !wasKeeper;
   final member = row['group_members'];
   final position =
       member?['profiles']?['primary_position'] ?? member?['guest_position'];
-  return row['status'] == 'main' &&
-      row['member_id'] != voter &&
-      row['slot_type'] != 'gk' &&
-      position != 'KL';
+  return row['slot_type'] != 'gk' && position != 'KL';
 }
 
 Future<bool> openMatchBallot(
@@ -22,7 +23,7 @@ Future<bool> openMatchBallot(
       await db
           .from('match_registrations')
           .select(
-            'member_id,status,slot_type,team,group_members(guest_name,guest_position,profiles(display_name,avatar_url,primary_position))',
+            'member_id,status,slot_type,was_keeper,team,group_members(guest_name,guest_position,profiles(display_name,avatar_url,primary_position))',
           )
           .eq('group_id', match['group_id'])
           .eq('match_id', match['id'])
@@ -220,7 +221,6 @@ class _BallotState extends State<_Ballot> {
           content: Text('$playerLabel atlandı.'),
           action: SnackBarAction(
             label: 'Geri al',
-            textColor: context.c.accent,
             onPressed: () {
               if (!mounted) return;
               setState(() {
