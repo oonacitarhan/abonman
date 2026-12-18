@@ -15,6 +15,7 @@ class _CarpoolPanelState extends State<CarpoolPanel> {
   bool _expanded = false;
   bool _loading = true;
   bool _failed = false;
+  int _request = 0;
   String? _busyId;
   List<Json> _carpools = const [];
 
@@ -27,13 +28,16 @@ class _CarpoolPanelState extends State<CarpoolPanel> {
   @override
   void didUpdateWidget(CarpoolPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.fixture.id != widget.fixture.id ||
-        oldWidget.fixture != widget.fixture) {
+    if (oldWidget.fixture.id != widget.fixture.id) {
+      _carpools = const [];
+      _load();
+    } else if (oldWidget.fixture != widget.fixture) {
       _load(silent: true);
     }
   }
 
   Future<void> _load({bool silent = false}) async {
+    final request = ++_request;
     if (!silent && mounted) {
       setState(() {
         _loading = true;
@@ -46,23 +50,24 @@ class _CarpoolPanelState extends State<CarpoolPanel> {
           .from('match_carpools')
           .select(
             'id,driver_member_id,origin_area,total_seats,notes,created_at,'
-            'group_members(id,guest_name,is_guest,profiles(display_name,avatar_url)),'
+            // Riders also link a carpool to group_members. Select the driver here.
+            'group_members!match_carpools_driver_member_id_fkey(id,guest_name,is_guest,profiles(display_name,avatar_url)),'
             'match_carpool_riders(member_id,group_members(id,guest_name,is_guest,profiles(display_name,avatar_url)))',
           )
           .eq('match_id', widget.fixture.id)
           .eq('group_id', groupId)
           .order('created_at');
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() {
         _carpools = rows.cast<Json>();
         _loading = false;
         _failed = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() {
         _loading = false;
-        _failed = !silent && _carpools.isEmpty;
+        _failed = true;
       });
     }
   }
@@ -233,6 +238,8 @@ class _CarpoolPanelState extends State<CarpoolPanel> {
     });
     final summary = _loading
         ? 'Yükleniyor…'
+        : _failed
+        ? 'Araç listesi yenilenemedi'
         : _carpools.isEmpty
         ? 'Henüz araç paylaşımı yok'
         : '${_carpools.length} araç · $totalOpenSeats boş koltuk';
@@ -288,8 +295,8 @@ class _CarpoolPanelState extends State<CarpoolPanel> {
                     TextButton(
                       onPressed: _load,
                       child: const Text('Tekrar dene'),
-                    )
-                  else if (_carpools.isEmpty)
+                    ),
+                  if (!_loading && !_failed && _carpools.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Text(
@@ -308,7 +315,7 @@ class _CarpoolPanelState extends State<CarpoolPanel> {
                         onEdit: () => _openEditor(row),
                         onDelete: () => _deleteRide(row),
                       ),
-                  if (isRegistered || myRide != null)
+                  if (!_loading && !_failed && (isRegistered || myRide != null))
                     ActionButton(
                       myRide == null ? 'Araçla gidiyorum' : 'Aracımı düzenle',
                       secondary: true,
