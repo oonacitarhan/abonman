@@ -186,6 +186,11 @@ class _MembersState extends State<_Members> {
         '$name grupta oyuncu olarak kalacak.',
         'Yetkiyi kaldır',
       ),
+      'remove' => (
+        'Gruptan çıkarılsın mı?',
+        '$name gelecek maçlardaki kayıtlarından çıkarılacak ve grubu göremeyecek. Geçmiş maçları grupta kalır. Davet koduyla tekrar katılmasını istemiyorsan davet kodunu yenile.',
+        'Çıkar',
+      ),
       _ => (
         'Misafiri sil',
         '$name ve bu misafirin maç kayıtları silinecek. Bu işlem geri alınamaz.',
@@ -203,18 +208,39 @@ class _MembersState extends State<_Members> {
     }
     if (!mounted) return;
     final club = widget.club;
-    await _modify(context, widget.refresh, () async {
-      if (action == 'delete') {
-        await _delete('group_members', member['id'], club);
-      } else {
-        await db.rpc(
-          'rpc_set_member_role',
-          params: {'p_member_id': member['id'], 'p_role': action},
-        );
-        if (action == 'owner') await club.reload();
-      }
-    }, action == 'delete' ? 'Misafir silindi.' : 'Üye yetkileri güncellendi.');
+    await _modify(
+      context,
+      widget.refresh,
+      () async {
+        if (action == 'delete') {
+          await _delete('group_members', member['id'], club);
+        } else if (action == 'remove') {
+          await db.rpc(
+            'rpc_remove_group_member',
+            params: {'p_member_id': member['id']},
+          );
+        } else {
+          await db.rpc(
+            'rpc_set_member_role',
+            params: {'p_member_id': member['id'], 'p_role': action},
+          );
+          if (action == 'owner') await club.reload();
+        }
+      },
+      switch (action) {
+        'delete' => 'Misafir silindi.',
+        'remove' => '$name gruptan çıkarıldı.',
+        _ => 'Üye yetkileri güncellendi.',
+      },
+    );
   }
+
+  /// Owners remove anyone but themselves; admins remove regular players.
+  bool _canRemove(Json row) =>
+      row['is_guest'] != true &&
+      row['id'] != widget.club.memberId &&
+      row['role'] != 'owner' &&
+      (widget.club.isOwner || (widget.club.isAdmin && row['role'] == 'member'));
 
   Future<void> _openMemberDetails(Json row, String subtitle) async {
     final name = playerName(row);
@@ -222,6 +248,7 @@ class _MembersState extends State<_Members> {
     final isGuest = row['is_guest'] == true;
     final canManageRole =
         !isGuest && widget.club.isOwner && row['id'] != widget.club.memberId;
+    final canRemove = _canRemove(row);
     final action = await sheet<String>(
       context,
       Builder(
@@ -256,7 +283,7 @@ class _MembersState extends State<_Members> {
                   ),
                 ],
               ),
-              if (isGuest || canManageRole) ...[
+              if (isGuest || canManageRole || canRemove) ...[
                 const Divider(height: 24),
                 if (isGuest) ...[
                   ListTile(
@@ -278,7 +305,7 @@ class _MembersState extends State<_Members> {
                     ),
                     onTap: () => Navigator.pop(ctx, 'delete'),
                   ),
-                ] else ...[
+                ] else if (canManageRole) ...[
                   if (row['role'] == 'admin')
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -300,6 +327,20 @@ class _MembersState extends State<_Members> {
                     onTap: () => Navigator.pop(ctx, 'owner'),
                   ),
                 ],
+                if (canRemove)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      LucideIcons.userMinus,
+                      size: 20,
+                      color: c.danger,
+                    ),
+                    title: Text(
+                      'Gruptan çıkar',
+                      style: TextStyle(color: c.danger),
+                    ),
+                    onTap: () => Navigator.pop(ctx, 'remove'),
+                  ),
               ],
             ],
           );
@@ -386,6 +427,7 @@ class _MembersState extends State<_Members> {
           subtitle: Text(subtitle),
           trailing:
               !guests &&
+                  !_canRemove(row) &&
                   (!widget.club.isOwner || row['id'] == widget.club.memberId)
               ? null
               : PopupMenuButton<String>(
@@ -407,20 +449,33 @@ class _MembersState extends State<_Members> {
                           ),
                         ]
                       : [
-                          if (row['role'] == 'admin')
+                          if (widget.club.isOwner &&
+                              row['id'] != widget.club.memberId &&
+                              row['role'] == 'admin')
                             const PopupMenuItem(
                               value: 'member',
                               child: Text('Yönetici yetkisini kaldır'),
                             )
-                          else
+                          else if (widget.club.isOwner &&
+                              row['id'] != widget.club.memberId)
                             const PopupMenuItem(
                               value: 'admin',
                               child: Text('Yönetici yap'),
                             ),
-                          const PopupMenuItem(
-                            value: 'owner',
-                            child: Text('Kuruculuğu devret'),
-                          ),
+                          if (widget.club.isOwner &&
+                              row['id'] != widget.club.memberId)
+                            const PopupMenuItem(
+                              value: 'owner',
+                              child: Text('Kuruculuğu devret'),
+                            ),
+                          if (_canRemove(row))
+                            PopupMenuItem(
+                              value: 'remove',
+                              child: Text(
+                                'Gruptan çıkar',
+                                style: TextStyle(color: ctx.c.danger),
+                              ),
+                            ),
                         ],
                 ),
         );

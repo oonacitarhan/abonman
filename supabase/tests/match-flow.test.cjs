@@ -628,6 +628,52 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     await login(0);
   });
 
+  await t.test("admins remove players with promotion, never across groups or above their role", async () => {
+    await login(0);
+    const side = await scalar("select rpc_create_group('Pazar Ekibi')");
+    const gid = side.group_id;
+    const code = await scalar("select rpc_get_group_invite_code($1)", gid);
+    const id = await scalar(`
+      insert into matches(group_id,created_by,title,kickoff_at,players_per_side,gk_quota_enabled)
+      values ($1,$2,'Pazar maçı',now()+interval '2 hours',3,false) returning id
+    `, gid, side.member_id);
+    const members = [side.member_id];
+    for (let i = 0; i < 7; i++) {
+      await login(i);
+      if (i) members.push((await scalar("select rpc_bootstrap_or_join_group($1)", code)).member_id);
+      await scalar("select rpc_join_match($1)", id);
+    }
+    assert.equal(await scalar("select status from match_registrations where match_id=$1 and member_id=$2", id, members[6]), "waitlist");
+    await login(0);
+    await scalar("select rpc_set_member_role($1,'admin')", members[1]);
+    await scalar("select rpc_set_member_role($1,'admin')", members[4]);
+
+    await login(2);
+    await assert.rejects(scalar("select rpc_remove_group_member($1)", members[3]), /yetkin yok/);
+    await login(8);
+    const other = await scalar("select rpc_create_group('Başka Grup')");
+    await assert.rejects(scalar("select rpc_remove_group_member($1)", members[3]), /yetkin yok/);
+    await scalar("select rpc_delete_group($1,'Başka Grup')", other.group_id);
+    await login(1);
+    await assert.rejects(scalar("select rpc_remove_group_member($1)", members[0]), /kurucu/);
+    await assert.rejects(scalar("select rpc_remove_group_member($1)", members[4]), /yalnızca kurucu/);
+    await assert.rejects(scalar("select rpc_remove_group_member($1)", members[1]), /Kendini/);
+
+    await scalar("select rpc_remove_group_member($1)", members[2]);
+    await assert.rejects(scalar("select rpc_remove_group_member($1)", members[2]), /artık/);
+    assert.equal(await scalar("select status from match_registrations where match_id=$1 and member_id=$2", id, members[6]), "main");
+    const removed = (await rows("select status,is_late_cancel from match_registrations where match_id=$1 and member_id=$2", id, members[2]))[0];
+    assert.deepEqual(removed, { status: "cancelled", is_late_cancel: false });
+    await login(2);
+    assert.equal(await scalar("select is_group_member($1)", gid), false);
+    await assert.rejects(scalar("select rpc_join_match($1)", id), /üye/);
+    assert.equal((await scalar("select rpc_bootstrap_or_join_group($1)", code)).member_id, members[2]);
+
+    await login(0);
+    await scalar("select rpc_remove_group_member($1)", members[4]);
+    await scalar("select rpc_delete_group($1,'Pazar Ekibi')", gid);
+  });
+
   await t.test("independent counters preserve existing linked goals, reject stale edits and respect the assist toggle", async () => {
     await login(0);
     const id = await scalar("insert into matches(group_id,title,kickoff_at) values ($1,'Goller',now()+interval '1 day') returning id", group);

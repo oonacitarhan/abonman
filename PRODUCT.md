@@ -25,7 +25,7 @@ Groups start without a season. An owner or admin can set a name, start date and 
 - **Maçlar** shows the upcoming match, signup time, venue and venue notes, remaining places, live squad, substitutes, calendar export (`.ics`) and results. Players can join, decline or leave. PostgreSQL serializes changes and promotes eligible substitutes in queue order, including when goalkeeper slots are reserved. The detail screen contains the roster, tactical pitch and post-match scoring and voting.
 - **Kadro** shows each player's three most recent completed appearances in the group, with the newest result on the right. The average gives equal weight to each match with published votes in that window. Field players have five skills rated on a **1 to 10 point scale** (`1–10`, displayed as `1,0–10,0`). Goalkeepers keep their match records without skill ratings.
 - **İstatistik** shows season and lifetime standings, scoring, assists, MVPs, form, attendance, head-to-head rivalries and playing partnerships.
-- **Profil** contains personal details, profile photo, theme, privacy, sign-out and account deletion. Group administrators manage matches, invitations, guests, venues, seasons and defaults. Only owners assign roles and transfer ownership.
+- **Profil** contains personal details, profile photo, theme, privacy, sign-out and account deletion. Group administrators manage matches, invitations, guests, venues, seasons and defaults. Only owners assign roles and transfer ownership. Admins can remove regular players from the group, owners can also remove admins. Any player can report another player's name or photo from the player card; reports go to the support email and are reviewed within 24 hours.
 
 ## After a match
 

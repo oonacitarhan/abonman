@@ -129,6 +129,30 @@ void main() {
     },
   );
 
+  for (final role in ['owner', 'admin']) {
+    testWidgets('$role removes a player only after confirming', (tester) async {
+      await open(tester, role: role);
+      await tap(tester, 'Üyeler ve misafirler');
+      await tester.tap(find.byTooltip('Yetkileri düzenle'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Kuruculuğu devret'),
+        role == 'owner' ? findsOneWidget : findsNothing,
+      );
+      await tap(tester, 'Gruptan çıkar');
+      expect(find.text('Gruptan çıkarılsın mı?'), findsOneWidget);
+      await tap(tester, 'Vazgeç');
+      expect(writes, isEmpty);
+      await tester.tap(find.byTooltip('Yetkileri düzenle'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Gruptan çıkar');
+      await tap(tester, 'Çıkar');
+      final call = writes.single;
+      expect(call.url.path, endsWith('/rpc/rpc_remove_group_member'));
+      expect(jsonDecode(call.body), {'p_member_id': 'other'});
+    });
+  }
+
   testWidgets(
     'group defaults preserve feature flags and post only to the active group',
     (tester) async {
