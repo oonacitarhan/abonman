@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'blocks.dart';
 import 'theme.dart';
 import 'web_helpers.dart';
 
@@ -118,6 +119,9 @@ class Club {
     group['settings'] ?? <String, dynamic>{},
   );
   final Future<void> Function() reload;
+
+  /// The block list this group's pages were loaded with.
+  final int blocksRevision = blocks.revision;
   String get id => group['id'];
   String get memberId => member['id'];
   String get name => group['name'];

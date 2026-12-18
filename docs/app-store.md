@@ -4,10 +4,10 @@ Everything App Store Connect asks for, ready to paste. The store copy is Turkish
 
 ## Before submitting
 
-1. Database: migrations 0021 and 0022, which the 1.0 client needs, have been live since 18 December 2026. Do not replay 0021, it would overwrite newer overall scores.
+1. Database: migrations 0021, 0022 and 0023 have been live since 18 December 2026. Do not replay 0021, it would overwrite newer overall scores.
 2. Deploy `main` to Vercel. Then open [abonman.vercel.app/gizlilik](https://abonman.vercel.app/gizlilik), [/kullanim-sartlari](https://abonman.vercel.app/kullanim-sartlari) and [/destek](https://abonman.vercel.app/destek).
 3. Create the review account (see [App Review](#app-review)).
-4. Build and upload `1.0.0+4` as described in the README, then pick that build on the version page.
+4. Build and upload `1.0.0+5` as described in the README, then pick that build on the version page.
 
 ## App information
 
@@ -92,7 +92,7 @@ Answer the questionnaire as follows. Apple calculates the rating.
 | Gambling (real money) | No |
 | Simulated gambling | None. The prediction league awards points only; the terms forbid betting. |
 | Contests | None |
-| User-generated content | Yes. Display names and profile photos are visible inside invite-only groups. Players can report a player from the player card; admins can remove players. |
+| User-generated content | Yes. Display names and profile photos are visible inside invite-only groups. Players can report or block a player from the player card; admins can remove players. |
 | Messaging and chat | No |
 | Unrestricted web access | No |
 | Advertising | No |
@@ -120,18 +120,48 @@ Not collected: location (weather uses the pitch's saved coordinates), contacts, 
 2. Join a group that has upcoming and completed matches. A demo group with a few guest players works.
 3. Enter the credentials under *Sign-In Information*.
 
-**Notes for the reviewer**
+**Notes for the reviewer** (4,000 characters max)
+
+Apple asked for these seven answers on the first submission (guideline 2.1, new app). Send the same text as the reply, with a screen recording made on a physical iPhone.
 
 ```text
-Abonman organizes weekly amateur football (halı saha) games for private, invite-only groups. The demo account below is already a member of a demo group with upcoming and completed matches.
+1. SCREEN RECORDING
+Attached. Recorded on an iPhone 16e with the submitted build. It starts with launching the app and shows registration, login, joining a group, the main match flow, reporting and blocking a player, removing a player, leaving a group and deleting an account. The app has no paid content.
 
-- Matches tab: join or leave the squad, see the waitlist and the pitch.
-- After a completed match, open the match and its "Skor ve oy" tab to rate players and pick the MVP.
-- Report a player: open any player's card and tap the flag icon.
-- Remove a player (admins): Profil → Yönetim paneli → Üyeler ve misafirler → player → Gruptan çıkar.
-- Delete account: Profil → Hesabımı sil (bottom of the screen), confirmed with the password.
+2. PURPOSE AND AUDIENCE
+Abonman is for groups of friends in Turkey who play amateur football (halı saha) every week. Organizers usually manage the player list, substitutes and teams by hand in chat apps. Abonman gives the group one place for match sign-up, an automatic waitlist, balanced teams, scores, player ratings and statistics. Anyone can create an account and start a group. Groups are invite-only.
 
-The app uses only standard HTTPS encryption. There are no in-app purchases, ads or tracking.
+3. ACCESS
+The app is in Turkish. Demo account (group admin):
+Username: [USERNAME]
+Password: [PASSWORD]
+- Maçlar tab: open a match, tap "Kadroya katıl" to join the squad.
+- Completed match > "Skor ve oy": rate players and choose the player of the match.
+- Kadro and İstatistik tabs: player cards and statistics.
+- Join a group: Gruplarım > "Gruba katıl", with an invite code.
+- Delete account: Profil > "Hesabımı sil", confirmed with the password.
+
+User-generated content is limited to names, profile photos and short labels such as group, venue, match and poll titles. There is no chat, public feed or contact between strangers.
+- Report: open another player's card > menu (top right) > "Oyuncuyu bildir". We review reports within 24 hours.
+- Block: same menu > "Oyuncuyu engelle". The player's name and photo are hidden everywhere in the app for the blocker. Blocks are managed in Profil > "Engellenen oyuncular".
+- Remove: Profil > "Yönetim paneli" > "Üyeler ve misafirler" > player > "Gruptan çıkar". The removed player loses access to the group.
+- Leave: any member except the owner can leave through Profil > "Gruptan ayrıl".
+
+4. EXTERNAL SERVICES
+- Supabase: authentication, database, file storage, server functions
+- Vercel: hosting for the web version, invite links and policy pages
+- Open-Meteo: weather forecast for the venue's location
+- Google Maps: opened externally for venue directions
+No payment processors, AI services, advertising or analytics.
+
+5. REGIONS
+The app works the same way in all regions. The interface is in Turkish and match times use Turkey time.
+
+6. REGULATED INDUSTRY OR PROTECTED MATERIAL
+Not applicable. Score predictions earn points only, with no money or prizes. The pitch fee screen is a checklist for splitting the cost of a real-world pitch rental. The app does not process payments.
+
+7. IN-APP PURCHASE
+None. The app is free.
 ```
 
 **Contact information**: the account holder's name, phone and the support email from `lib/people/policy_text.dart`.

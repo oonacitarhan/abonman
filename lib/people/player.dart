@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:abonman/blocks.dart';
 import 'package:abonman/core.dart';
 import 'package:abonman/locker/locker.dart';
 import 'package:abonman/matches/matches.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:share_plus/share_plus.dart';
 
+import 'blocked.dart';
 import 'card.dart';
 import 'data.dart';
 import 'policy.dart' show emailSupport;
@@ -176,7 +178,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!await confirm(
       context,
       '$name bildirilsin mi?',
-      'Uygunsuz bir ad veya fotoğraf için bize e-posta gönder. Bildirimleri 24 saat içinde inceleriz. Grup yöneticileri oyuncuyu gruptan da çıkarabilir.',
+      'Uygunsuz bir ad veya fotoğraf için bize e-posta gönder. Bildirimleri 24 saat içinde inceleriz. Oyuncuyu engelleyerek adını ve fotoğrafını hemen gizleyebilirsin.',
       label: 'E-posta yaz',
     )) {
       return;
@@ -230,10 +232,37 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ],
           if (id != club.memberId)
-            IconButton(
-              tooltip: 'Oyuncuyu bildir',
-              onPressed: () => _report(club),
-              icon: const Icon(LucideIcons.flag, size: 20),
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'Bildir veya engelle',
+              icon: const Icon(LucideIcons.ellipsisVertical, size: 20),
+              onSelected: (action) => action(),
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: () => _report(club),
+                  child: const Text('Oyuncuyu bildir'),
+                ),
+                // Guests and former members have no account to block.
+                if (_loadedCard?['user_id'] != null)
+                  blocks.contains(id)
+                      ? PopupMenuItem(
+                          value: () => push<void>(
+                            this.context,
+                            const BlockedPlayersPage(),
+                          ),
+                          child: const Text('Engeli yönet'),
+                        )
+                      : PopupMenuItem(
+                          value: () => blockPlayer(
+                            this.context,
+                            id,
+                            _playerName ?? 'Oyuncu',
+                          ),
+                          child: Text(
+                            'Oyuncuyu engelle',
+                            style: TextStyle(color: c.danger),
+                          ),
+                        ),
+              ],
             ),
         ],
       ),

@@ -5,10 +5,12 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' show Client;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth.dart';
+import 'blocks.dart';
 import 'core.dart';
 import 'game/game.dart' show openMatchBallot;
 import 'management/groups.dart';
@@ -85,6 +87,7 @@ Future<void> main() async {
     await Supabase.initialize(
       url: backend,
       publishableKey: publicKey,
+      httpClient: BlockClient(Client()),
       authOptions: FlutterAuthClientOptions(
         localStorage: store,
         detectSessionInUri: false,
@@ -95,6 +98,7 @@ Future<void> main() async {
     await Supabase.initialize(
       url: backend,
       publishableKey: publicKey,
+      httpClient: BlockClient(Client()),
       authOptions: const FlutterAuthClientOptions(
         persistSession: false,
         detectSessionInUri: false,
@@ -167,6 +171,7 @@ class _AbonmanState extends State<Abonman> {
 
   void session(String? id) {
     if (uid == id) return;
+    blocks.replace(const []);
     setState(() {
       generation++;
       uid = id;
@@ -258,6 +263,15 @@ class _AbonmanState extends State<Abonman> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  // Null keeps the previous list: a failed request must not lock anyone out.
+  Future<List<dynamic>?> _fetchBlocks() async {
+    try {
+      return await db.rpc<List<dynamic>>('rpc_get_blocked_users');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> reload([String? selected]) async {
     final id = uid;
     if (id == null) return;
@@ -268,6 +282,7 @@ class _AbonmanState extends State<Abonman> {
     final epoch = ++generation;
     if (failed) setState(() => failed = false);
     try {
+      final blockRequest = _fetchBlocks();
       final rows = await db
           .from('group_members')
           .select(
@@ -276,7 +291,9 @@ class _AbonmanState extends State<Abonman> {
           .eq('user_id', id)
           .isFilter('merged_into_member_id', null)
           .order('joined_at');
+      final blocked = await blockRequest;
       if (!mounted || epoch != generation) return;
+      if (blocked != null) blocks.replace(blocked);
       final key = 'group.$id';
       final preferred = selected ?? widget.prefs.getString(key);
       final member =
@@ -291,6 +308,7 @@ class _AbonmanState extends State<Abonman> {
       final next = member == null
           ? null
           : current?.id == member['group_id'] &&
+                current!.blocksRevision == blocks.revision &&
                 jsonEncode(current!.member) == jsonEncode(member)
           ? current
           : Club(
