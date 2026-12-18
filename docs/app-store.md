@@ -4,7 +4,7 @@ Everything App Store Connect asks for, ready to paste. The store copy is Turkish
 
 ## Before submitting
 
-1. Apply [0021_overall_match_rating.sql](../supabase/migrations/0021_overall_match_rating.sql) and [0022_remove_group_member.sql](../supabase/migrations/0022_remove_group_member.sql) to the hosted project, in order and once. The 1.0 client needs both.
+1. Database: migrations 0021 and 0022, which the 1.0 client needs, have been live since 18 December 2026. Do not replay 0021, it would overwrite newer overall scores.
 2. Deploy `main` to Vercel. Then open [abonman.vercel.app/gizlilik](https://abonman.vercel.app/gizlilik), [/kullanim-sartlari](https://abonman.vercel.app/kullanim-sartlari) and [/destek](https://abonman.vercel.app/destek).
 3. Create the review account (see [App Review](#app-review)).
 4. Build and upload `1.0.0+4` as described in the README, then pick that build on the version page.
