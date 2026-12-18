@@ -234,6 +234,12 @@ class ProfilePage extends StatelessWidget {
                   LucideIcons.fileText,
                   () => push<void>(context, const PolicyPage(terms: true)),
                 ),
+                const Divider(),
+                _Link(
+                  'Yardım ve destek',
+                  LucideIcons.lifeBuoy,
+                  () => push<void>(context, const PolicyPage(support: true)),
+                ),
               ],
             ),
           ),

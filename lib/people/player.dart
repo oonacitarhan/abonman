@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'card.dart';
 import 'data.dart';
+import 'policy.dart' show emailSupport;
 import 'shared.dart';
 
 class PlayerPage extends StatefulWidget {
@@ -170,6 +171,25 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  Future<void> _report(Club club) async {
+    final name = _playerName ?? 'Oyuncu';
+    if (!await confirm(
+      context,
+      '$name bildirilsin mi?',
+      'Uygunsuz bir ad veya fotoğraf için bize e-posta gönder. Bildirimleri 24 saat içinde inceleriz. Grup yöneticileri oyuncuyu gruptan da çıkarabilir.',
+      label: 'E-posta yaz',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    await emailSupport(
+      context,
+      subject: 'Oyuncu bildirimi: $name',
+      body:
+          'Grup: ${club.name}\nOyuncu: $name\nKayıt: ${widget.memberId}\n\nNe gördün?\n',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final id = widget.memberId;
@@ -209,6 +229,12 @@ class _PlayerPageState extends State<PlayerPage> {
                   : const Icon(LucideIcons.share2, size: 20),
             ),
           ],
+          if (id != club.memberId)
+            IconButton(
+              tooltip: 'Oyuncuyu bildir',
+              onPressed: () => _report(club),
+              icon: const Icon(LucideIcons.flag, size: 20),
+            ),
         ],
       ),
       body: SafeArea(
