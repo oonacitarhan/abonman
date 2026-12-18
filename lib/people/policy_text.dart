@@ -4,7 +4,7 @@
 //
 // Keep this file free of Flutter imports: the generator runs with plain Dart.
 
-const supportEmail = 'arjinakgul21@gmail.com';
+const supportEmail = 'abonman.app@gmail.com';
 const webOrigin = 'https://abonman.vercel.app';
 const policyUpdated = '18 Aralık 2026';
 
