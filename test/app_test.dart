@@ -98,8 +98,7 @@ void main() {
   );
   for (final brightness in Brightness.values) {
     testWidgets('Matchday on a phone in $brightness', (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 844);
+      phone(tester, const Size(390, 844));
       final names = [
         'Emre Kaya',
         'Barış Yılmaz',

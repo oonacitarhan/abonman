@@ -67,13 +67,13 @@ This command checks a simulator build.
 
 #### TestFlight
 
-Signing stays local. Copy `ios/Flutter/Signing.xcconfig.example` to `ios/Flutter/Signing.xcconfig`, which Git ignores, and set `DEVELOPMENT_TEAM`. Create the app in App Store Connect with the bundle identifier **app.abonman.mobile**. Then raise the build number for every upload and build the IPA:
+Signing stays local. Copy `ios/Flutter/Signing.xcconfig.example` to `ios/Flutter/Signing.xcconfig`, which Git ignores, and set `DEVELOPMENT_TEAM`. Create the app in App Store Connect with the bundle identifier **app.abonman.mobile**. The app ships for iPhone only. Raise the build number after `+` in `pubspec.yaml` for every upload (`1.0.0+4` was the first App Store candidate), then build the IPA:
 
 ```sh
-flutter build ipa --release --dart-define-from-file=.env --export-options-plist=ios/ExportOptions.plist --build-number=2
+flutter build ipa --release --dart-define-from-file=.env --export-options-plist=ios/ExportOptions.plist
 ```
 
-Automatic signing creates the distribution certificate and profile on the first run. Upload `build/ios/ipa/*.ipa` with the Transporter app, or open `build/ios/archive/Runner.xcarchive` and choose Distribute App → App Store Connect in Xcode. `ITSAppUsesNonExemptEncryption` is false because the app only uses standard HTTPS. Never share an Apple account or a signing identity in .env.
+Automatic signing creates the distribution certificate and profile on the first run. Upload `build/ios/ipa/*.ipa` with the Transporter app, or open `build/ios/archive/Runner.xcarchive` and choose Distribute App → App Store Connect in Xcode. `ITSAppUsesNonExemptEncryption` is false because the app only uses standard HTTPS. Never share an Apple account or a signing identity in .env. Store listing, privacy answers and review notes are in [docs/app-store.md](docs/app-store.md).
 
 ### Android
 
@@ -106,7 +106,7 @@ Players who took part get a prompt on launch or resume while voting is open. **�
 
 ## Backend maintainers only
 
-For existing installations, check the hosted migration history before applying missing [migrations](supabase/migrations) in order. This client requires [0021_overall_match_rating.sql](supabase/migrations/0021_overall_match_rating.sql) after 0019 and 0020. It accepts an overall score without a skill breakdown and preserves support for older ballots. Apply it once, before releasing the client. Replaying it would overwrite newer overall scores on detailed ballots.
+For existing installations, check the hosted migration history before applying missing [migrations](supabase/migrations) in order. This client requires [0021_overall_match_rating.sql](supabase/migrations/0021_overall_match_rating.sql) after 0019 and 0020, and [0022_remove_group_member.sql](supabase/migrations/0022_remove_group_member.sql) for removing players. It accepts an overall score without a skill breakdown and preserves support for older ballots. Apply it once, before releasing the client. Replaying it would overwrite newer overall scores on detailed ballots.
 
 For a **new empty project** apply migrations 0001–0021 in order using the Supabase CLI, then deploy the functions from the repository root.
 

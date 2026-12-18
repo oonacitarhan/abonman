@@ -1,7 +1,7 @@
 name: abonman
 description: "Abonman — Halı saha maçları ve kadro yönetimi."
 publish_to: 'none'
-version: 0.1.0+1
+version: 1.0.0+4
 
 environment:
   sdk: ^3.14.3

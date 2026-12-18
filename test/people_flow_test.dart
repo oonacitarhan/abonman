@@ -156,10 +156,7 @@ void main() {
   testWidgets(
     'Search by secondary position, inspect player and see season stats',
     (tester) async {
-      tester.view.physicalSize = const Size(360, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      phone(tester, const Size(360, 800));
 
       await tester.pumpWidget(page(const RosterPage()));
       await tester.pumpAndSettle();

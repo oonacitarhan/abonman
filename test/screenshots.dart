@@ -8,6 +8,26 @@ import 'package:abonman/core.dart';
 
 const capture = bool.fromEnvironment('CAPTURE');
 
+/// With CAPTURE and STORE, the screens below are rendered on a 6.9-inch
+/// iPhone (440 × 956 points at 3×, 1320 × 2868 pixels) and written to
+/// build/store/ in App Store upload order. Other captures are skipped.
+const store = bool.fromEnvironment('STORE');
+const storeScreens = [
+  'maclar-dark',
+  'people_dark',
+  'field-rating',
+  'ballot-mvp',
+  'voting-podium',
+];
+
+/// Sizes the test view like a phone, or like the store device in STORE mode.
+void phone(WidgetTester tester, Size size) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = capture && store ? const Size(440, 956) : size;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
 Future<void> loadTestFonts() async {
   if (!capture) return;
   await (FontLoader(
@@ -31,15 +51,20 @@ Future<void> loadTestFonts() async {
 
 Future<void> shot(WidgetTester tester, String name) async {
   if (!capture) return;
+  final order = storeScreens.indexOf(name);
+  if (store && order < 0) return;
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(const ValueKey('screen')),
   );
   await tester.runAsync(() async {
-    final image = await boundary.toImage(pixelRatio: 2);
+    final image = await boundary.toImage(pixelRatio: store ? 3 : 2);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    Directory('build/screens').createSync(recursive: true);
-    File('build/screens/$name.png')
-        .writeAsBytesSync(bytes!.buffer.asUint8List());
+    final path = store
+        ? 'build/store/${(order + 1).toString().padLeft(2, '0')}-$name.png'
+        : 'build/screens/$name.png';
+    File(path)
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(bytes!.buffer.asUint8List());
     image.dispose();
   });
 }

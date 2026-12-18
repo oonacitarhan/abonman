@@ -12,12 +12,37 @@ import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 import 'screenshots.dart';
 
+/// Realistic names so the captured screens can double as store screenshots.
+const _names = [
+  'Emre Kaya',
+  'Barış Yılmaz',
+  'Hakan Demir',
+  'Mert Aydın',
+  'Cem Şahin',
+  'Onur Çelik',
+  'Burak Koç',
+  'Kerem Arslan',
+  'Tolga Doğan',
+  'Serkan Kılıç',
+  'Ufuk Polat',
+  'Deniz Kurt',
+  'Volkan Aksoy',
+  'Selim Erdem',
+  'Arda Güneş',
+  'Kaan Özkan',
+  'Yiğit Tan',
+  'Ozan Er',
+  'Batu Ateş',
+  'Efe Yalçın',
+];
+String nm(int i) => _names[i % _names.length];
+
 List<Footballer> players(int count) => List.generate(count, (i) {
   final rating = (i % 10 + 1).toDouble();
   return Footballer(
     '$i',
     'member$i',
-    'Oyuncu $i',
+    nm(i),
     i < 2 ? 'KL' : ['DEF', 'ORT', 'FOR'][i % 3],
     rating,
     List.filled(skills.length, rating),
@@ -86,7 +111,7 @@ void main() {
         (i) => Footballer(
           'r$i',
           'm$i',
-          'Oyuncu $i',
+          nm(i),
           'ORT',
           6,
           List.filled(skills.length, 6.0),
@@ -154,7 +179,7 @@ void main() {
       'team': i.isEven ? 'A' : 'B',
       'slot_type': i < 2 ? 'gk' : 'outfield',
       'group_members': {
-        'profiles': {'display_name': 'Oyuncu $i'},
+        'profiles': {'display_name': nm(i)},
       },
     },
   );
@@ -213,10 +238,7 @@ void main() {
   tearDownAll(() => Supabase.instance.dispose());
 
   Future<void> render(WidgetTester tester, Widget tab) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(360, 780);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    phone(tester, const Size(360, 780));
     await tester.pumpWidget(
       ClubScope(
         club: Club(
@@ -312,11 +334,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await press('Oyuncu 0 · Gol artır');
-    await press('Oyuncu 0 · Gol artır');
-    await press('Oyuncu 2 · Asist artır');
-    await press('Oyuncu 2 · Asist artır');
-    await press('Oyuncu 2 · Asist azalt');
+    await press('${nm(0)} · Gol artır');
+    await press('${nm(0)} · Gol artır');
+    await press('${nm(2)} · Asist artır');
+    await press('${nm(2)} · Asist artır');
+    await press('${nm(2)} · Asist azalt');
     expect(sent, isNull);
     tester.view.physicalSize = const Size(390, 844);
     await tester.pumpAndSettle();
@@ -384,7 +406,7 @@ void main() {
       } else {
         await tester.tap(find.text('Atla'));
         await tester.pumpAndSettle();
-        expect(find.text('Oyuncu 3'), findsOneWidget);
+        expect(find.text(nm(3)), findsOneWidget);
         await shot(tester, 'ballot-empty');
         // Next is blocked until an overall rating is chosen.
         await tester.tap(find.text('MVP seçimine geç'));
@@ -416,9 +438,9 @@ void main() {
         expect(find.text('Puan ver'), findsOneWidget);
         expect(find.text('MVP seçmeden gönder'), findsOneWidget);
         if (mode == 'detailed with MVP') {
-          await tester.tap(find.text('Oyuncu 3'));
+          await tester.tap(find.text(nm(3)));
           await tester.pumpAndSettle();
-          expect(find.text('Maçın oyuncusu: Oyuncu 3'), findsOneWidget);
+          expect(find.text('Maçın oyuncusu: ${nm(3)}'), findsOneWidget);
           await shot(tester, 'ballot-mvp');
           await tester.tap(find.text('Oylarımı gönder'));
         } else {
@@ -484,8 +506,11 @@ void main() {
         refresh: () {},
       ),
     );
-    await tester.scrollUntilVisible(find.text('Maç puanları'), 300);
-    await tester.pumpAndSettle();
+    // The taller store device shows the podium without scrolling.
+    if (!store) {
+      await tester.scrollUntilVisible(find.text('Maç puanları'), 300);
+      await tester.pumpAndSettle();
+    }
     expect(find.bySemanticsLabel(RegExp(r'^1\. Kerem')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp(r'^2\. Baran')), findsOneWidget);
     await shot(tester, 'voting-podium');
@@ -539,10 +564,7 @@ void main() {
             ...roster[3],
             'was_keeper': false,
             'group_members': {
-              'profiles': {
-                'display_name': 'Oyuncu 3',
-                'primary_position': 'KL',
-              },
+              'profiles': {'display_name': nm(3), 'primary_position': 'KL'},
             },
           },
         ],
@@ -551,8 +573,8 @@ void main() {
     );
     await tester.tap(find.text('Oyuncuları puanla'));
     await tester.pumpAndSettle();
-    expect(find.text('Oyuncu 3'), findsOneWidget);
-    expect(find.text('Oyuncu 2'), findsNothing);
+    expect(find.text(nm(3)), findsOneWidget);
+    expect(find.text(nm(2)), findsNothing);
     await tester.tap(find.bySemanticsLabel('Genel puan 9 / 10'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('MVP seçimine geç'));
@@ -586,14 +608,14 @@ void main() {
       );
       await tester.tap(find.text('Oyuncuları puanla'));
       await tester.pumpAndSettle();
-      expect(find.text('Oyuncu 2'), findsOneWidget);
+      expect(find.text(nm(2)), findsOneWidget);
       await tester.tap(find.bySemanticsLabel('Genel puan 9 / 10'));
       await tester.pumpAndSettle();
       expect(find.text('Çok iyiydi'), findsOneWidget);
       await shot(tester, 'field-rating');
       await tester.tap(find.text('MVP seçimine geç'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Oyuncu 2'));
+      await tester.tap(find.text(nm(2)));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Oylarımı gönder'));
       await tester.pumpAndSettle();
