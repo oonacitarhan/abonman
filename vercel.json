@@ -6,7 +6,10 @@
   "outputDirectory": "build/web",
   "rewrites": [
     { "source": "/davet/:code", "destination": "/index.html" },
-    { "source": "/mac/:id", "destination": "/index.html" }
+    { "source": "/mac/:id", "destination": "/index.html" },
+    { "source": "/gizlilik", "destination": "/gizlilik.html" },
+    { "source": "/kullanim-sartlari", "destination": "/kullanim-sartlari.html" },
+    { "source": "/destek", "destination": "/destek.html" }
   ],
   "headers": [
     {
