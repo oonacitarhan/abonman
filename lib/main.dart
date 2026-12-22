@@ -16,8 +16,7 @@ import 'matches/matches.dart';
 import 'people/people.dart';
 import 'settings.dart';
 
-const backend = String.fromEnvironment('SUPABASE_URL');
-const publicKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+import 'recovery.dart';
 
 class SessionStore extends LocalStorage {
   final storage = const FlutterSecureStorage();
@@ -80,6 +79,8 @@ Future<void> main() async {
     );
     return;
   }
+  final recovery = kIsWeb ? Recovery.parse(Uri.base) : null;
+  if (recovery != null) replaceWebPath('/');
   final store = kIsWeb ? null : SessionStore();
   try {
     await Supabase.initialize(
@@ -101,7 +102,18 @@ Future<void> main() async {
       ),
     );
   }
-  runApp(Abonman(await SharedPreferences.getInstance()));
+  final app = Abonman(await SharedPreferences.getInstance());
+  if (recovery == null) {
+    runApp(app);
+  } else {
+    runApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: abonmanTheme(Brightness.dark),
+        home: RecoveryPage(recovery, () => runApp(app)),
+      ),
+    );
+  }
 }
 
 class Abonman extends StatefulWidget {

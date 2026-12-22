@@ -138,7 +138,7 @@ class ProfilePage extends StatelessWidget {
                 _Link(
                   'Şifre değiştir',
                   LucideIcons.keyRound,
-                  () => sheet<void>(context, const _ChangePassword()),
+                  () => sheet<void>(context, const ChangePassword()),
                 ),
               ],
             ),
@@ -281,13 +281,14 @@ class _Link extends StatelessWidget {
   );
 }
 
-class _ChangePassword extends StatefulWidget {
-  const _ChangePassword();
+class ChangePassword extends StatefulWidget {
+  const ChangePassword({super.key, this.onReset});
+  final Future<void> Function(String)? onReset;
   @override
-  State<_ChangePassword> createState() => _ChangePasswordState();
+  State<ChangePassword> createState() => _ChangePasswordState();
 }
 
-class _ChangePasswordState extends State<_ChangePassword> {
+class _ChangePasswordState extends State<ChangePassword> {
   final _form = GlobalKey<FormState>();
   String _password = '';
   bool _obscure = true;
@@ -302,6 +303,10 @@ class _ChangePasswordState extends State<_ChangePassword> {
       _error = null;
     });
     try {
+      if (widget.onReset case final reset?) {
+        await reset(_password);
+        return;
+      }
       await db.auth.updateUser(UserAttributes(password: _password));
       if (!mounted) return;
       Navigator.pop(context);

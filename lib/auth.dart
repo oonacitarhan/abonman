@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'core.dart';
 import 'people/people.dart';
 import 'settings.dart';
+import 'recovery.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key, this.invite = '', this.onConsumeInvite});
@@ -405,10 +406,7 @@ class _PasswordResetDialogState extends State<_PasswordResetDialog> {
       _error = null;
     });
     try {
-      await db.auth.resetPasswordForEmail(
-        mail,
-        redirectTo: appUrl.startsWith('http') ? appUrl : null,
-      );
+      await requestRecovery(mail);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) {
