@@ -78,14 +78,40 @@ Always parse hex strings through `parseKitColor(hex)` (safe `int.tryParse` fallb
 
 ## 10-Point Rating System (`1–10` Scale)
 
-All skill ratings (pace, shooting, passing, defending, physical), `GEN` overall ratings, recent form, and post-match ballots use a single unified **1–10 point scale** (replacing legacy 5-star ratings):
+All skill ratings, overall ratings, recent form and post-match ballots use a **1–10 point scale**. The ballot follows `Puanlar · MVP · Gönder`. Keep the current player's name and avatar visible as the voter scrolls. **Genel puan** is required for each rated player. The five optional skill pickers under **Detaylı puan (isteğe bağlı)** start expanded and can be collapsed. The MVP step highlights the selected player with an amber border, tint and crown.
 
-- **`TenPointPicker` (`lib/widgets.dart`):** One-handed **5×2 tactile grid** (`1–5` on top row, `6–10` on bottom row) with `44px+` accessible tap targets, `BarlowCondensed` tabular numerals, `HapticFeedback.selectionClick()`, `--bg-surface-2` unselected cells with `1px --border-hairline`, and `--accent` filled active cell with `--accent-ink` numerals + a `14×2.5px` bottom indicator bar (WCAG 1.4.1 non-color active state).
-- **Overall meter (`_OverallMeter`, `lib/game/ballot.dart`):** The post-match *Genel puan* control. Ten rising bars, tap or drag to scrub, with a large `BarlowCondensed` readout and a plain-language anchor (`Zayıf kaldı`, `İyi oynadı`, `Maçın yıldızı`). Tone follows the score: `--danger` below 5, `--warning` 5–6, `--accent` 7+. Skill pickers sit in a collapsed, optional *Özellik puanları* panel below it.
-- **MVP step:** The ballot always ends on *Maçın oyuncusu kim?*, a 2–3 column grid of player tiles. The chosen tile gets a `2px --warning` border, a warning tint and a trophy badge on the avatar; the footer repeats the choice. Gold (`--warning`) is reserved for MVP across the app.
+- **`TenPointPicker` (`lib/widgets.dart`)** uses a 5×2 grid with 1–5 above 6–10, 48px-tall skill cells and 56px-tall overall rating cells. Use tabular `BarlowCondensed` numerals, selection haptics, a high-contrast active fill and a small underline marking the selected number.
+- **`RankingOptions`** wraps match and season ranking choices onto additional lines as needed. A checkmark identifies the active choice.
+
 - **`TenPointBar` (`lib/widgets.dart`):** Horizontal **10-segment stadium meter** with fractional boundary fill and right-aligned tabular `BarlowCondensed` Turkish-comma readout (e.g. `8,5` or `8,45`).
 
 ---
+
+## Visual Vocabulary (`lib/visuals.dart`, `lib/illustrations.dart`)
+
+Screens say it with shapes first and words second. Every primitive is drawn with vectors, keeps its meaning without color (numerals, letters, shape), exposes a Turkish `Semantics` label and respects `MediaQuery.disableAnimationsOf`.
+
+| Primitive | Use | Notes |
+| :--- | :--- | :--- |
+| `KitBadge` / `KitVersus` | Team jerseys in the real kit color on match cards, list rows and the detail header; the score sits between them (loser's numeral dimmed) | Collar trim and an outer ring via `needsKitRing` keep white and black kits legible on both grounds |
+| `KitAvatar` | Squad and preview avatars | Ring uses the team kit color; keepers get the `--status-info` ring; the ring lives inside the avatar size |
+| `_PitchPlayer` | Circular player photos over a flat charcoal pitch | Use team-colored initials when a photo is missing. Keep the football and boot badges at the upper and lower right and show a count bubble from two onwards. The shirt number and abbreviated name sit below the portrait. |
+| `_MatchRating` | Published match average below the portrait and in the team list | Keep the white number legible without color. The rounded score uses red below 6, orange from 6, gold from 6.5, green from 7 and teal from 8. |
+| `DateBlock` | Day, month and weekday of a match | `--bg-surface-2` fill, no border; month in `--accent` |
+| `Fact` | Icon + value pair (clock, format, venue, trophy) | Replaces label text such as "Saat: 21:30" |
+| `FillRing` | Squad fill on upcoming rows; win rate on the player page | Animates once (420 ms, `--ease-out`), static with reduced motion |
+| `RecordBar` | Wins / draws / losses as one proportional bar | `--status-success`, `--status-waitlist`, `--status-danger`; counts stay in text beside it |
+| `ValueMeter` | Single meter: goal share, attendance, average rating | Track `--bg-surface-3`, fill `--accent`; attendance below 60% turns amber |
+| `RatingSparkline` | Last match scores in the Puanlar table and player page | Range fits the data (never narrower than two points) so a 7→8 trend stays visible |
+| `PositionTag` / `NumberPlate` | Position (mini pitch with a dot) and shirt number | Keeper in `--status-info`; the first position is primary, others are muted |
+| `SkillRadar` | Five skills on the 1–10 scale at the top of the player card | Bars below stay the exact readout |
+| Podium (`stats.dart`) | Top three of any İstatistik table | Leader in the middle with a `--accent-subtle` pedestal; ranks and values are text |
+
+Empty states use `EmptyView(art: EmptyArt.…)` with hand-built illustrations (fixture, squad, stats, search, votes, groups, generic): chalk strokes in `--border-strong`, surface fills and at most one lime element each. Never use stock or generated imagery for empty states.
+
+## Brand Mark
+
+The sign-in page, side rail and app icons use the Kadrodayım artwork. The sign-in hero pairs the 52px mark with the ABONMAN wordmark in Barlow Condensed ExtraBold. PitchLines draws the faint half-circle behind it.
 
 ## Typography
 

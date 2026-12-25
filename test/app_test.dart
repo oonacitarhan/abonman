@@ -118,6 +118,13 @@ void main() {
         'status': week == 18 ? 'open' : 'completed',
         'team_a_name': 'Beyaz',
         'team_b_name': 'Siyah',
+        'team_a_color': '#F2F6F3',
+        'team_b_color': '#1C2420',
+        'mvp': week == 17
+            ? {
+                'profiles': {'display_name': 'Emre Kaya'},
+              }
+            : null,
         'score_a': week == 17 ? 4 : 6,
         'score_b': week == 17 ? 2 : 5,
         'players_per_side': 7,

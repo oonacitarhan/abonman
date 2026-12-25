@@ -85,13 +85,6 @@ class PlayerCard extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            if (posNames.isNotEmpty)
-                              Text(
-                                posNames,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: detailText(context),
-                              ),
                           ] else if (posNames.isNotEmpty)
                             Text(
                               posNames,
@@ -126,23 +119,9 @@ class PlayerCard extends StatelessWidget {
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (posCodes.isNotEmpty)
-                        _CardPill(
-                          posCodes,
-                          background: keeper ? c.tint(c.info) : c.field,
-                          border: keeper
-                              ? c.info.withValues(alpha: 0.35)
-                              : c.line,
-                          foreground: keeper ? c.info : c.secondary,
-                        ),
-                      if (shirt != null)
-                        _CardPill(
-                          '#$shirt',
-                          background: c.field,
-                          border: c.strong,
-                          foreground: c.ink,
-                          tabular: true,
-                        ),
+                      for (final (i, code) in player.positionsPlayed.indexed)
+                        PositionTag(code, primary: i == 0),
+                      if (shirt != null) NumberPlate('#$shirt'),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -163,6 +142,16 @@ class PlayerCard extends StatelessWidget {
             ),
           ),
           if (showScores && !keeper) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Center(
+                child: SkillRadar([
+                  for (final e in attributes.entries)
+                    _skillValue(player[e.key]) ?? 0,
+                ], attributes.values.toList()),
+              ),
+            ),
             for (final e in attributes.entries) ...[
               const Divider(height: 1, indent: 18, endIndent: 18),
               Padding(
@@ -225,43 +214,6 @@ class PlayerCard extends StatelessWidget {
     if (raw is! num || raw <= 0) return null;
     return raw.toDouble();
   }
-}
-
-class _CardPill extends StatelessWidget {
-  const _CardPill(
-    this.text, {
-    required this.background,
-    required this.border,
-    required this.foreground,
-    this.tabular = false,
-  });
-
-  final String text;
-  final Color background;
-  final Color border;
-  final Color foreground;
-  final bool tabular;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: border),
-    ),
-    child: Text(
-      text,
-      style: tabular
-          ? board(14, color: foreground)
-          : TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.3,
-              color: foreground,
-            ),
-    ),
-  );
 }
 
 /// Clean centered half-pitch center-circle watermark behind the PlayerCard header.

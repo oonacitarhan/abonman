@@ -177,7 +177,7 @@ class MatchList extends StatelessWidget {
           else
             EmptyView(
               'Yaklaşan maç yok',
-              icon: LucideIcons.calendarDays,
+              art: EmptyArt.fixture,
               detail: club.isAdmin
                   ? 'Yeni bir maç açtığında oyuncular kadroya katılabilir.'
                   : 'Yönetici maç açtığında tarih, saha ve kadro burada görünecek.',
@@ -218,19 +218,30 @@ class _MatchRow extends StatelessWidget {
     final c = context.c;
     final row = m.row;
     final scored = m.status == 'completed' && row['score_a'] != null;
+    final upcoming = !m.terminal && m.kickoff.isAfter(DateTime.now());
     final mvp = row['mvp'];
-    final subtitle = [
-      if (scored)
-        "${row['team_a_name']} – ${row['team_b_name']}"
-      else if (m.status == 'cancelled')
-        'İptal edildi'
-      else if (m.kickoff.isBefore(DateTime.now()))
-        'Sonuç bekleniyor'
-      else ...[
-        m.time,
-        if (m.venue != null) m.venue!,
-      ],
-    ].join(' · ');
+    final detail = scored
+        ? KitVersus(
+            nameA: '${row['team_a_name'] ?? 'A'}',
+            nameB: '${row['team_b_name'] ?? 'B'}',
+            colorA: row['team_a_color'] as String?,
+            colorB: row['team_b_color'] as String?,
+            scoreA: row['score_a'] as int?,
+            scoreB: row['score_b'] as int?,
+            compact: true,
+          )
+        : m.status == 'cancelled'
+        ? Fact(LucideIcons.ban, 'İptal edildi', color: c.danger)
+        : m.kickoff.isBefore(DateTime.now())
+        ? Fact(LucideIcons.hourglass, 'Sonuç bekleniyor', color: c.warning)
+        : Wrap(
+            spacing: 14,
+            runSpacing: 2,
+            children: [
+              Fact(LucideIcons.clock, m.time),
+              if (m.venue != null) Fact(LucideIcons.mapPin, m.venue!),
+            ],
+          );
     return InkWell(
       onTap: () => push(context, MatchPage(m.id)),
       child: Container(
@@ -240,21 +251,8 @@ class _MatchRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 14),
         child: Row(
           children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(formatTime(m.kickoff, 'dd'), style: board(24)),
-                Text(
-                  formatTime(m.kickoff, 'MMM'),
-                  style: TextStyle(
-                    color: c.secondary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(width: 16),
+            DateBlock(m.kickoff, compact: true),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -268,47 +266,33 @@ class _MatchRow extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      color: m.status == 'cancelled' ? c.danger : c.secondary,
-                      fontSize: 14,
-                    ),
-                  ),
+                  const SizedBox(height: 4),
+                  detail,
                   if (mvp != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Row(
-                        children: [
-                          Icon(LucideIcons.trophy, size: 14, color: c.muted),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              playerName(mvp),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: c.secondary),
-                            ),
-                          ),
-                        ],
+                      child: Fact(
+                        LucideIcons.trophy,
+                        playerName(mvp),
+                        color: c.secondary,
                       ),
                     ),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            if (scored)
-              Text(
-                "${row['score_a'] ?? '–'} – ${row['score_b'] ?? '–'}",
-                style: board(24),
+            if (upcoming)
+              FillRing(
+                value: m.main.length / m.capacity,
+                size: 44,
+                stroke: 4,
+                color: m.main.length >= m.capacity ? c.success : c.accent,
+                semanticLabel:
+                    'Kadro doluluğu: ${m.capacity} kişiden ${m.main.length} kişi',
+                center: Text('${m.main.length}', style: board(17)),
               )
-            else if (!m.terminal && m.kickoff.isAfter(DateTime.now()))
-              Text(
-                '${m.main.length}/${m.capacity}',
-                style: board(22, color: c.secondary),
-              ),
-            const SizedBox(width: 6),
-            Icon(LucideIcons.chevronRight, size: 18, color: c.muted),
+            else
+              Icon(LucideIcons.chevronRight, size: 18, color: c.muted),
           ],
         ),
       ),
@@ -330,10 +314,13 @@ class MatchPage extends StatelessWidget {
       read: () => db
           .from('matches')
           .select(
-            '$_details,$_roster,match_activity_log(message_tr,created_at)',
+            '$_details,$_roster,match_activity_log(message_tr,created_at),'
+            'match_goals(team,scorer_member_id,assist_member_id,minute,created_at)',
           )
           .eq('id', matchId)
           .eq('group_id', groupId)
+          .eq('match_goals.group_id', groupId)
+          .order('created_at', referencedTable: 'match_goals', ascending: true)
           .order(
             'created_at',
             referencedTable: 'match_activity_log',
@@ -357,6 +344,7 @@ class MatchPage extends StatelessWidget {
           );
         }
         final m = Fixture(rows.single);
+        final goals = (m.row['match_goals'] as List).cast<Json>();
         return DefaultTabController(
           length: 3,
           initialIndex: switch (m.status) {
@@ -395,20 +383,26 @@ class MatchPage extends StatelessWidget {
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 720),
-                  child: TabBarView(
-                    children: [
-                      _Roster(m, refresh: refresh),
-                      TeamsTab(
-                        match: m.row,
-                        roster: m.roster,
-                        refresh: refresh,
-                      ),
-                      PostGameTab(
-                        match: m.row,
-                        roster: m.roster,
-                        refresh: refresh,
-                      ),
-                    ],
+                  child: MatchVoting(
+                    match: m.row,
+                    roster: m.roster,
+                    child: TabBarView(
+                      children: [
+                        MatchRoster(m, refresh: refresh),
+                        TeamsTab(
+                          match: m.row,
+                          roster: m.roster,
+                          goals: goals,
+                          refresh: refresh,
+                        ),
+                        PostGameTab(
+                          match: m.row,
+                          roster: m.roster,
+                          goals: goals,
+                          refresh: refresh,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -421,8 +415,9 @@ class MatchPage extends StatelessWidget {
   }
 }
 
-class _Roster extends StatelessWidget {
-  const _Roster(this.m, {required this.refresh});
+/// Squad tab of the match detail screen.
+class MatchRoster extends StatelessWidget {
+  const MatchRoster(this.m, {super.key, required this.refresh});
   final Fixture m;
   final Refresh refresh;
   @override
@@ -791,16 +786,13 @@ class _PlayerLine extends StatelessWidget {
     final position = profile?['primary_position'] ?? member['guest_position'];
     final isWaitlist = r['status'] == 'waitlist';
     final waitlistPlace = r['waitlist_position'] as int?;
+    final code = r['slot_type'] == 'gk' ? 'KL' : position as String?;
+    final kit = switch (r['team']) {
+      'A' => m.row['team_a_color'] as String?,
+      'B' => m.row['team_b_color'] as String?,
+      _ => null,
+    };
     final tag = [
-      if (r['slot_type'] == 'gk')
-        'Kaleci'
-      else if (position != null)
-        const {
-          'KL': 'Kaleci',
-          'DEF': 'Defans',
-          'ORT': 'Orta saha',
-          'FOR': 'Forvet',
-        }[position],
       if (member['is_guest'] == true) 'Misafir',
       if (r['team'] == 'A') m.row['team_a_name'],
       if (r['team'] == 'B') m.row['team_b_name'],
@@ -818,18 +810,21 @@ class _PlayerLine extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(
-              width: 36,
+              width: 34,
               child: Text(
                 isWaitlist && waitlistPlace != null
                     ? '#$waitlistPlace'
                     : '$index',
-                style: TextStyle(
-                  color: isWaitlist ? c.warning : c.secondary,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: board(18, color: isWaitlist ? c.warning : c.muted),
               ),
             ),
-            PersonAvatar(name, url: profile?['avatar_url'], size: 36),
+            KitAvatar(
+              name,
+              url: profile?['avatar_url'],
+              size: 44,
+              kit: kit,
+              keeper: code == 'KL',
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -843,8 +838,20 @@ class _PlayerLine extends StatelessWidget {
                       color: self ? c.accent : c.ink,
                     ),
                   ),
-                  if (tag.isNotEmpty)
-                    Text(tag, style: TextStyle(color: c.secondary)),
+                  const SizedBox(height: 3),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (code != null) PositionTag(code),
+                      if (tag.isNotEmpty)
+                        Text(
+                          tag,
+                          style: TextStyle(color: c.secondary, fontSize: 13),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),

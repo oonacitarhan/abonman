@@ -18,12 +18,14 @@ class Footballer {
     this.stars, {
     this.recentAverage,
     this.number,
+    this.avatarUrl,
     this.canKeep = false,
     this.dedicated = false,
   });
 
   final String id, member, name, position;
   final int? number;
+  final String? avatarUrl;
   final double overall;
   final double? recentAverage;
   final List<double> stars;
@@ -39,6 +41,7 @@ class Footballer {
         ((card[key] as num?) ?? 0).clamp(0, 10).toDouble();
     final dedicated = row['slot_type'] == 'gk';
     final keeper = dedicated || card['primary_position'] == 'KL';
+    final profile = row['group_members']?['profiles'];
     return Footballer(
       row['id'],
       row['member_id'],
@@ -49,7 +52,8 @@ class Footballer {
       recentAverage: keeper
           ? null
           : (card['avg_rating'] as num?)?.clamp(0, 10).toDouble(),
-      number: card['shirt_number'],
+      number: profile?['shirt_number'] ?? card['shirt_number'],
+      avatarUrl: profile?['avatar_url'] ?? card['avatar_url'],
       canKeep: card['positions']?.contains('KL') ?? false,
       dedicated: dedicated,
     );

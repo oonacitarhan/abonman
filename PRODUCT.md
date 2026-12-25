@@ -29,9 +29,15 @@ Groups start without a season. An owner or admin can set a name, start date and 
 
 ## After a match
 
-Organizers enter goals and assists for the whole lineup and save once. The official score is confirmed separately. For the latest completed, scored match with voting still open, ask participating players to rate others on launch or resume. Dismissing a prompt keeps the ballot available from the match. Each rated player gets one **overall rating (Genel puan)** from 1 to 10; it drives match points, averages and form. The five skill scores are an optional breakdown that only updates player cards. The ballot ends on a dedicated *Maçın oyuncusu* step where players pick an MVP from the players they rated. Players can skip individuals or skip everyone. An empty response counts toward closing the vote and never becomes a zero rating.
+Organizers enter goals and assists for the whole lineup and save once. The official score is confirmed separately. For the latest completed, scored match with voting still open, ask participating players to rate others on launch or resume. Dismissing a prompt keeps the ballot available from the match. Each rated player receives one required overall match score (**Genel puan** on the **1–10 point scale**), which drives match points, averages and form. The optional skill scores start expanded and only update player cards when all five are set. After the last player, a dedicated MVP step presents the rated players so the voter can pick at most one MVP or continue without choosing one before reviewing and submitting. Players can skip individuals (with undo) or skip everyone; an empty response counts toward closing the vote and never becomes a zero rating.
 
-A goalkeeper slot or a primary goalkeeper position excludes the player from receiving skill ratings. Goalkeepers can still vote. Outfield ratings use pace, shooting, passing, defending and physical ability on the **1–10 point scale**.
+Goalkeeper status at full time determines eligibility for match and skill ratings. Players recorded as goalkeepers receive neither. Goalkeepers can still vote.
+
+**Takımlar** shows the formation with circular profile photos or initials in team colors. A football at the upper right marks a goal and a boot at the lower right marks an assist. Repeated contributions get a number. The lists below show full names and numerical totals. Zero counts stay hidden and assists follow the group setting.
+
+Once the match votes are published, each rated field player's average appears beneath their photo and beside their name in the team list. The badge uses one decimal place on the 1–10 scale. Players without votes and goalkeepers have no badge.
+
+**Skor ve oy** shows the published **Oyuncu sıralaması** in the official points order. Members can also compare rated players by average rating, goals, assists or MVP votes and tap a player for the points breakdown.
 
 ## Team balance
 
@@ -42,7 +48,7 @@ The draw and the pitch balance indicator use the same calculation. The team-aver
 When enabled via `feature_toggles`, groups may unlock lightweight companion tools without cluttering the core four-tab match-day flow:
 
 - **Soyunma Odası (`minigames`)**: Optional social and trivia games built strictly around the group's own roster and matches — such as *Kaptan Draftı* (live captain snake draft), *Maç İddiası* (pre-match score/MVP predictions), *Kim Bu?* (teammate guessing puzzle), *Gizli Görev* (matchday stat missions), and *Hangisi Daha Yüksek?* (teammate stat streaks). Arcade reflex games such as penalty shootouts are intentionally excluded.
-- **Saha Hesabı (`fee_ledger`)**: Optional offline pitch-fee split calculator, IBAN copy helper, and organizer-maintained paid/unpaid checklist per match. Abonman never processes payments, holds funds, or connects to payment gateways.
+- **Saha Hesabı (`fee_ledger`)** splits the pitch fee and lets players copy the IBAN. Players in the main squad who owe a share can tap **Ödedim** to mark themselves as paid and **Geri al** to withdraw their own report. Organizers can see who reported a payment and correct any entry. Abonman never processes payments, holds funds, or connects to payment gateways.
 
 ## Boundaries
 

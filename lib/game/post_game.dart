@@ -23,31 +23,43 @@ class PostGameTab extends StatefulWidget {
     super.key,
     required this.match,
     required this.roster,
+    this.goals = const [],
     required this.refresh,
   });
   final Json match;
-  final List<Json> roster;
-  final VoidCallback refresh;
+  final List<Json> roster, goals;
+  final FutureOr<void> Function() refresh;
   @override
   State<PostGameTab> createState() => _PostGameTabState();
 }
 
-typedef _Report = ({List<Json> goals, Json? summary});
+/// One server summary and voting deadline for all tabs of the current match.
+class MatchVoting extends StatefulWidget {
+  const MatchVoting({
+    super.key,
+    required this.match,
+    required this.roster,
+    required this.child,
+  });
 
-class _PostGameTabState extends State<PostGameTab> {
-  final _capture = GlobalKey();
-  late Future<_Report> _data;
+  final Json match;
+  final List<Json> roster;
+  final Widget child;
+
+  static bool _available(Json match, Club club) =>
+      match['group_id'] == club.id &&
+      match['status'] == 'completed' &&
+      (match['voting_closes_at'] != null ||
+          match['voting_revealed_at'] != null);
+
+  @override
+  State<MatchVoting> createState() => _MatchVotingState();
+}
+
+class _MatchVotingState extends State<MatchVoting> {
+  Future<Json>? _summary;
   Timer? _deadline;
   Json get match => widget.match;
-  bool get complete => match['status'] == 'completed';
-  bool get editable => context.club.isAdmin && match['status'] != 'cancelled';
-  bool get voting =>
-      context.club.settings['feature_toggles']['voting'] != false;
-  bool get assists =>
-      context.club.settings['feature_toggles']['assists'] != false;
-  List<Json> get lineup =>
-      widget.roster.where((r) => r['status'] == 'main').toList();
-  Json get params => {'p_match_id': match['id']};
 
   String _contentSignature(Json m, List<Json> r) {
     final players =
@@ -59,6 +71,7 @@ class _PostGameTabState extends State<PostGameTab> {
             .toList()
           ..sort();
     return [
+      m['group_id'],
       m['id'],
       m['status'],
       m['updated_at'],
@@ -72,36 +85,25 @@ class _PostGameTabState extends State<PostGameTab> {
     ].join('::');
   }
 
-  Future<_Report> _fetch() async {
-    final (goals, summary) = await (
-      db
-          .from('match_goals')
-          .select('team,scorer_member_id,assist_member_id,minute,created_at')
-          .eq('group_id', match['group_id'])
-          .eq('match_id', match['id'])
-          .order('created_at', ascending: true),
-      complete &&
-              (match['voting_closes_at'] != null ||
-                  match['voting_revealed_at'] != null)
-          ? db.rpc<Json>('rpc_get_match_voting_summary', params: params)
-          : Future<Json?>.value(null),
-    ).wait;
-    return (goals: goals, summary: summary);
-  }
+  Future<Json> _fetchSummary() async => db.rpc<Json>(
+    'rpc_get_match_voting_summary',
+    params: {'p_match_id': match['id']},
+  );
+
+  void refresh() => setState(_reload);
 
   void _reload() {
-    _data = _fetch();
+    _summary = MatchVoting._available(match, context.clubRead)
+        ? _fetchSummary()
+        : null;
     _deadline?.cancel();
-    if (complete &&
+    if (_summary != null &&
         match['voting_closes_at'] != null &&
         match['voting_revealed_at'] == null) {
       final remaining = DateTime.parse(match['voting_closes_at'])
           .difference(DateTime.now());
       if (remaining > Duration.zero) {
-        _deadline = Timer(
-          remaining + const Duration(seconds: 1),
-          () => setState(_reload),
-        );
+        _deadline = Timer(remaining + const Duration(seconds: 1), refresh);
       }
     }
   }
@@ -113,7 +115,7 @@ class _PostGameTabState extends State<PostGameTab> {
   }
 
   @override
-  void didUpdateWidget(PostGameTab oldWidget) {
+  void didUpdateWidget(MatchVoting oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_contentSignature(oldWidget.match, oldWidget.roster) !=
         _contentSignature(widget.match, widget.roster)) {
@@ -126,6 +128,61 @@ class _PostGameTabState extends State<PostGameTab> {
     _deadline?.cancel();
     super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Json>(
+    future: _summary,
+    builder: (context, snapshot) => _VoteScope(
+      source: this,
+      result: _summary == null ? null : snapshot,
+      child: widget.child,
+    ),
+  );
+}
+
+class _VoteScope extends InheritedWidget {
+  const _VoteScope({
+    required this.source,
+    required this.result,
+    required super.child,
+  });
+  final _MatchVotingState source;
+  final AsyncSnapshot<Json>? result;
+
+  // A tab can also be opened on its own, without the match page.
+  static Widget watch(
+    BuildContext context,
+    Json match,
+    List<Json> roster,
+    Widget Function(_VoteScope) builder,
+  ) {
+    final scope = context.dependOnInheritedWidgetOfExactType<_VoteScope>();
+    if (scope != null) return builder(scope);
+    return MatchVoting(
+      match: match,
+      roster: roster,
+      child: Builder(
+        builder: (context) =>
+            builder(context.dependOnInheritedWidgetOfExactType<_VoteScope>()!),
+      ),
+    );
+  }
+
+  @override
+  bool updateShouldNotify(_VoteScope oldWidget) => oldWidget.result != result;
+}
+
+class _PostGameTabState extends State<PostGameTab> {
+  final _capture = GlobalKey();
+  Json get match => widget.match;
+  bool get complete => match['status'] == 'completed';
+  bool get editable => context.club.isAdmin && match['status'] != 'cancelled';
+  bool get voting => context.club.enabled('voting');
+  bool get assists => context.club.enabled('assists');
+  List<Json> get lineup =>
+      widget.roster.where((r) => r['status'] == 'main').toList();
+  Json get params => {'p_match_id': match['id']};
+  late _MatchVotingState _votes;
 
   // A scored goal or attendance change has already committed. Never ask
   // the user to repeat it if only the activity log or recalculation fails.
@@ -151,7 +208,7 @@ class _PostGameTabState extends State<PostGameTab> {
     if (mounted) {
       if (warning != null) toast(context, warning);
       widget.refresh();
-      setState(_reload);
+      _votes.refresh();
     }
   }
 
@@ -275,7 +332,7 @@ class _PostGameTabState extends State<PostGameTab> {
     );
     if (changed == true && mounted) {
       widget.refresh();
-      setState(_reload);
+      _votes.refresh();
     }
   }
 
@@ -285,11 +342,12 @@ class _PostGameTabState extends State<PostGameTab> {
       context,
       match,
       me,
+      assistsEnabled: context.clubRead.enabled('assists'),
       lineup: lineup,
       goals: goals,
     );
     if (changed && mounted) {
-      setState(_reload);
+      _votes.refresh();
       widget.refresh();
     }
   }
@@ -307,7 +365,7 @@ class _PostGameTabState extends State<PostGameTab> {
     if (!mounted) return;
     await db.rpc('rpc_finalize_match_voting', params: params);
     if (mounted) {
-      setState(_reload);
+      _votes.refresh();
       widget.refresh();
     }
   }
@@ -328,19 +386,21 @@ class _PostGameTabState extends State<PostGameTab> {
         detail: 'Bu maç için skor ve oylama kapalı.',
       );
     }
-    return FutureBuilder<_Report>(
-      future: _data,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) return LoadError(() => setState(_reload));
-        if (!snapshot.hasData) return const LoadingView();
-        return _content(snapshot.requireData);
-      },
-    );
+    return _VoteScope.watch(context, match, widget.roster, (votes) {
+      _votes = votes.source;
+      final result = votes.result;
+      if (result == null) return _content(null);
+      if (result.connectionState != ConnectionState.done) {
+        return const LoadingView();
+      }
+      if (result.hasError) return LoadError(_votes.refresh);
+      return _content(result.requireData);
+    });
   }
 
-  Widget _content(_Report report) {
+  Widget _content(Json? summary) {
     final c = context.c;
-    final goals = report.goals, summary = report.summary;
+    final goals = widget.goals;
     final players = (summary?['players'] as List? ?? []).cast<Json>();
     final mvp = players.where((p) => p['is_mvp'] == true).firstOrNull;
     final scoreA = match['score_a'];
@@ -380,10 +440,12 @@ class _PostGameTabState extends State<PostGameTab> {
 
     return RefreshIndicator(
       onRefresh: () async {
-        widget.refresh();
-        setState(_reload);
+        final previous = _votes._summary;
+        await widget.refresh();
+        if (!mounted || _votes._summary == null) return;
+        if (_votes._summary == previous) _votes.refresh();
         // FutureBuilder owns the error and provides the retry action.
-        await _data.then<void>((_) {}, onError: (Object _) {});
+        await _votes._summary?.then<void>((_) {}, onError: (Object _) {});
       },
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -526,19 +588,26 @@ class _PostGameTabState extends State<PostGameTab> {
                   onEditScore: () => _editScore(goals),
                 ),
               ],
-              if (context.club.enabled('minigames') &&
-                  match['status'] != 'cancelled') ...[
-                _gap,
-                _MatchPredictionsCard(match: match, roster: widget.roster),
-              ],
               if (complete && summary != null) ...[
                 _section,
-                SectionTitle(
-                  reveal ? 'Maç puanları' : 'Maç oylaması',
-                  trailing: Text(
-                    '$voters / $eligible yanıt',
-                    style: TextStyle(color: c.secondary),
-                  ),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      reveal ? 'Oyuncu sıralaması' : 'Maç oylaması',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '$voters / $eligible yanıt',
+                      style: TextStyle(color: c.secondary),
+                    ),
+                  ],
                 ),
                 _gap,
                 if (reveal) ...[
@@ -596,6 +665,10 @@ class _PostGameTabState extends State<PostGameTab> {
                   style: TextStyle(color: c.secondary),
                 ),
               ],
+              if (context.club.enabled('minigames')) ...[
+                _section,
+                _MatchPredictionsCard(match: match, roster: widget.roster),
+              ],
               if (goals.any((g) => g['minute'] != null)) ...[
                 _section,
                 _GoalTimelineStrip(
@@ -624,14 +697,13 @@ class _PostGameTabState extends State<PostGameTab> {
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(names[entry.key.id] ?? 'Oyuncu'),
-                        trailing: Text(
-                          [
-                            if (entry.value.goals > 0)
-                              '${entry.value.goals} gol',
-                            if (assists && entry.value.assists > 0)
-                              '${entry.value.assists} asist',
-                          ].join('  ·  '),
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        subtitle: Text(
+                          _contributions(entry.value, assists: assists),
+                          style: TextStyle(
+                            color: c.ink,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                   _gap,

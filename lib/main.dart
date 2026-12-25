@@ -437,7 +437,17 @@ class _AbonmanState extends State<Abonman> {
       }
       if (rate != true) return;
       try {
-        final submitted = await openMatchBallot(ctx, game, game['member_id']);
+        // A reminder can be for a different group than the one on screen.
+        final membership = memberships.firstWhere(
+          (m) => m['group_id'] == game['group_id'],
+        );
+        final settings = membership['groups']['settings'];
+        final submitted = await openMatchBallot(
+          ctx,
+          game,
+          game['member_id'],
+          assistsEnabled: settings?['feature_toggles']?['assists'] != false,
+        );
         if (submitted) {
           unawaited(widget.prefs.setString(key, game['id']));
         }

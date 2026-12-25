@@ -62,7 +62,13 @@ void main() {
                   'id': 'member-${entry.key}',
                   'user_id': 'me',
                   'role': entry.key == 'a' ? 'owner' : 'member',
-                  'groups': {'id': entry.key, 'name': entry.value},
+                  'groups': {
+                    'id': entry.key,
+                    'name': entry.value,
+                    'settings': {
+                      'feature_toggles': {'assists': entry.key == 'a'},
+                    },
+                  },
                   'profiles': profile,
                 },
             ]);
@@ -100,6 +106,12 @@ void main() {
             ]);
           case 'match_ratings':
             return json([]);
+          case 'match_goals':
+            if (req.url.queryParameters['group_id'] != 'eq.b') return json([]);
+            return json([
+              {'team': 'A', 'scorer_member_id': 'friend'},
+              {'team': 'A', 'assist_member_id': 'friend'},
+            ]);
           case 'profiles':
             return json(profile);
           case 'matches':
@@ -159,6 +171,8 @@ void main() {
       await tester.tap(find.text('Puanla'));
       await tester.pumpAndSettle();
       expect(find.text('Efe'), findsOneWidget);
+      expect(find.text('1 gol'), findsOneWidget);
+      expect(find.text('1 asist'), findsNothing);
       expect(prefs.getString('group.me'), 'a');
       pendingMatch = null;
       await tester.pumpWidget(const SizedBox());

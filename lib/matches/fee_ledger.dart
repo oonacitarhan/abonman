@@ -28,7 +28,9 @@ class _FeeLedgerPanelState extends State<FeeLedgerPanel> {
   String? _togglingMemberId;
 
   bool _isKeeper(Json reg) {
-    if (reg['was_keeper'] == true || reg['slot_type'] == 'gk') return true;
+    // Use the same match snapshot as the fee split, even after a profile edit.
+    if (reg['was_keeper'] case final bool wasKeeper) return wasKeeper;
+    if (reg['slot_type'] == 'gk') return true;
     final member = reg['group_members'] as Json?;
     final primary =
         member?['profiles']?['primary_position'] ?? member?['guest_position'];
@@ -53,7 +55,7 @@ class _FeeLedgerPanelState extends State<FeeLedgerPanel> {
               const SectionTitle('Saha ücreti'),
               const SizedBox(height: 8),
               Text(
-                'Sadece çetele ve paylaşım hesabı içindir; uygulama üzerinden ödeme alınmaz.',
+                'Bu tutar payını hesaplamak ve ödemeleri takip etmek içindir. Uygulama üzerinden ödeme alınmaz.',
                 style: TextStyle(color: ctx.c.secondary, fontSize: 13),
               ),
               const SizedBox(height: 12),
@@ -125,12 +127,164 @@ class _FeeLedgerPanelState extends State<FeeLedgerPanel> {
           'p_paid': nextPaid,
         },
       );
-      await widget.refresh();
+      if (mounted) await widget.refresh();
     } catch (e) {
       if (mounted) toast(context, errorText(e));
     } finally {
       if (mounted) setState(() => _togglingMemberId = null);
     }
+  }
+
+  // Let the amount or action move below the text when it needs more room.
+  Widget _line({required Widget detail, Widget? trailing}) => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: 8,
+    runSpacing: 4,
+    children: [detail, ?trailing],
+  );
+
+  Widget _myPayment(Json reg) {
+    final c = context.c;
+    final busy = _togglingMemberId == reg['member_id'];
+    if (reg['fee_paid'] != true) {
+      return ActionButton(
+        'Ödedim',
+        icon: LucideIcons.circleCheck,
+        loading: busy,
+        onPressed: () => _togglePaid(reg),
+      );
+    }
+
+    final reported = reg['fee_self_reported'] == true;
+    return _line(
+      detail: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(LucideIcons.circleCheck, size: 19, color: c.success),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              reported ? 'Ödediğini bildirdin.' : 'Yönetici ödemeni kaydetti.',
+              style: TextStyle(color: c.success, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+      trailing: reported
+          ? TextButton(
+              onPressed: busy ? null : () => _togglePaid(reg),
+              child: busy
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Geri al'),
+            )
+          : null,
+    );
+  }
+
+  Widget _playerRow(Json reg, {required bool exempt}) {
+    final club = context.club;
+    final c = context.c;
+    final member = (reg['group_members'] as Json?) ?? const {};
+    final name = playerName(member);
+    final isMe = reg['member_id'] == club.memberId;
+    final paid = reg['fee_paid'] == true;
+    final editable = club.isAdmin && !exempt;
+    final busy = editable && _togglingMemberId == reg['member_id'];
+    final color = exempt
+        ? c.info
+        : paid
+        ? c.success
+        : c.warning;
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: c.tint(color),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!exempt) ...[
+            if (busy)
+              SizedBox.square(
+                dimension: 13,
+                child: CircularProgressIndicator(strokeWidth: 2, color: color),
+              )
+            else
+              Icon(
+                paid ? LucideIcons.circleCheck : LucideIcons.clock,
+                size: 13,
+                color: color,
+              ),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              exempt
+                  ? 'Kaleci · Muaf'
+                  : paid
+                  ? 'Ödedi'
+                  : 'Bekliyor',
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      child: Row(
+        children: [
+          PersonAvatar(name, url: member['profiles']?['avatar_url'], size: 30),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _line(
+              detail: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isMe ? '$name · Sen' : name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (editable && paid && reg['fee_self_reported'] == true)
+                    Text(
+                      'Kendisi bildirdi',
+                      style: TextStyle(color: c.secondary, fontSize: 13),
+                    ),
+                ],
+              ),
+              trailing: editable
+                  ? TextButton(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: _togglingMemberId == null
+                          ? () => _togglePaid(reg)
+                          : null,
+                      child: badge,
+                    )
+                  : badge,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _copyIban(String iban) async {
@@ -177,15 +331,21 @@ class _FeeLedgerPanelState extends State<FeeLedgerPanel> {
     final iban = (club.settings['fee_iban'] as String?)?.trim();
     final recipient = (club.settings['fee_recipient'] as String?)?.trim();
     final paying = m.main.where((r) => !gkExempt || !_isKeeper(r)).toList();
-    final paidCount = paying.where((r) => r['fee_paid'] == true).length;
+    final mine = paying
+        .where((r) => r['member_id'] == club.memberId)
+        .firstOrNull;
     final unpaid = paying.where((r) => r['fee_paid'] != true).toList();
+    final paidCount = paying.length - unpaid.length;
     final num? perPlayer = feeTotal != null && paying.isNotEmpty
         ? feeTotal / paying.length
         : null;
 
-    final subtitle = feeTotal == null
-        ? (club.isAdmin ? 'Toplam ücreti belirle' : 'Henüz ücret girilmedi')
-        : '${perPlayer != null ? '${_formatTl(perPlayer)} / kişi · ' : ''}$paidCount/${paying.length} ödedi';
+    final subtitle = switch (feeTotal) {
+      null => club.isAdmin ? 'Toplam ücreti belirle' : 'Henüz ücret girilmedi',
+      _ when m.main.isEmpty => 'Kadro henüz boş',
+      _ when paying.isEmpty => 'Herkes muaf',
+      _ => '$paidCount/${paying.length} ödedi',
+    };
 
     return Panel(
       padding: EdgeInsets.zero,
@@ -201,27 +361,32 @@ class _FeeLedgerPanelState extends State<FeeLedgerPanel> {
                   Icon(LucideIcons.wallet, size: 19, color: c.accent),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Saha hesabı',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
+                    child: _line(
+                      detail: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Saha hesabı',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                        Text(
-                          subtitle,
-                          style: TextStyle(color: c.secondary, fontSize: 13),
-                        ),
-                      ],
+                          Text(
+                            subtitle,
+                            style: TextStyle(color: c.secondary, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                      trailing: perPlayer == null
+                          ? null
+                          : Text(
+                              '${_formatTl(perPlayer)} / kişi',
+                              style: board(20, color: c.ink),
+                            ),
                     ),
                   ),
-                  if (perPlayer != null) ...[
-                    Text(_formatTl(perPlayer), style: board(20, color: c.ink)),
-                    const SizedBox(width: 8),
-                  ],
+                  const SizedBox(width: 8),
                   Icon(
                     _expanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
                     size: 18,
@@ -244,46 +409,34 @@ class _FeeLedgerPanelState extends State<FeeLedgerPanel> {
                       color: c.field,
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                perPlayer != null
-                                    ? '${_formatTl(perPlayer)} / kişi'
-                                    : 'Ücret belirlenmedi',
-                                style: board(24, color: c.ink),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                [
-                                  if (feeTotal != null)
-                                    'Toplam ${_formatTl(feeTotal)}',
-                                  '${paying.length} kişi',
-                                  if (gkExempt) 'Kaleciler muaf',
-                                ].join(' · '),
-                                style: TextStyle(
-                                  color: c.secondary,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
+                    child: _line(
+                      detail: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            feeTotal != null
+                                ? 'Toplam ${_formatTl(feeTotal)}'
+                                : 'Ücret belirlenmedi',
+                            style: board(24, color: c.ink),
                           ),
-                        ),
-                        if (club.isAdmin)
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              foregroundColor: c.accent,
-                              minimumSize: const Size(48, 44),
-                            ),
-                            onPressed: _editFee,
-                            child: Text(
-                              feeTotal == null ? 'Ücret gir' : 'Düzenle',
-                            ),
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              '${paying.length} kişi',
+                              if (gkExempt) 'Kaleciler muaf',
+                            ].join(' · '),
+                            style: TextStyle(color: c.secondary, fontSize: 13),
                           ),
-                      ],
+                        ],
+                      ),
+                      trailing: club.isAdmin
+                          ? TextButton(
+                              onPressed: _editFee,
+                              child: Text(
+                                feeTotal == null ? 'Ücret gir' : 'Düzenle',
+                              ),
+                            )
+                          : null,
                     ),
                   ),
                   if (iban != null && iban.isNotEmpty) ...[
@@ -294,150 +447,43 @@ class _FeeLedgerPanelState extends State<FeeLedgerPanel> {
                         color: c.field,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (recipient != null && recipient.isNotEmpty)
-                                  Text(
-                                    recipient,
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                SelectableText(
-                                  iban,
-                                  style: TextStyle(
-                                    color: c.secondary,
-                                    fontSize: 13,
-                                  ),
+                      child: _line(
+                        detail: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (recipient != null && recipient.isNotEmpty)
+                              Text(
+                                recipient,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              ],
+                              ),
+                            SelectableText(
+                              iban,
+                              style: TextStyle(
+                                color: c.secondary,
+                                fontSize: 13,
+                              ),
                             ),
-                          ),
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              foregroundColor: c.accent,
-                              minimumSize: const Size(48, 44),
-                            ),
-                            onPressed: () => _copyIban(iban),
-                            icon: const Icon(LucideIcons.copy, size: 15),
-                            label: const Text('IBAN kopyala'),
-                          ),
-                        ],
+                          ],
+                        ),
+                        trailing: TextButton.icon(
+                          onPressed: () => _copyIban(iban),
+                          icon: const Icon(LucideIcons.copy, size: 15),
+                          label: const Text('IBAN’ı kopyala'),
+                        ),
                       ),
                     ),
+                  ],
+                  if (!club.isAdmin && mine != null) ...[
+                    const SizedBox(height: 12),
+                    _myPayment(mine),
                   ],
                   if (m.main.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     for (final reg in m.main)
-                      Builder(
-                        builder: (context) {
-                          final member =
-                              (reg['group_members'] as Json?) ?? const {};
-                          final name = playerName(member);
-                          final exempt = gkExempt && _isKeeper(reg);
-                          final paid = reg['fee_paid'] == true;
-                          final busy = _togglingMemberId == reg['member_id'];
-                          return Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              border: Border(bottom: BorderSide(color: c.line)),
-                            ),
-                            child: Row(
-                              children: [
-                                PersonAvatar(
-                                  name,
-                                  url: member['profiles']?['avatar_url'],
-                                  size: 30,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                                if (exempt)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: c.tint(c.info),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      'Kaleci · Muaf',
-                                      style: TextStyle(
-                                        color: c.info,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  InkWell(
-                                    borderRadius: BorderRadius.circular(999),
-                                    onTap: club.isAdmin && !busy
-                                        ? () => _togglePaid(reg)
-                                        : null,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: paid
-                                            ? c.tint(c.success)
-                                            : c.tint(c.warning),
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                        border: Border.all(
-                                          color: (paid ? c.success : c.warning)
-                                              .withValues(alpha: 0.4),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            paid
-                                                ? LucideIcons.circleCheck
-                                                : LucideIcons.clock,
-                                            size: 13,
-                                            color: paid ? c.success : c.warning,
-                                          ),
-                                          const SizedBox(width: 5),
-                                          Text(
-                                            paid ? 'Ödedi' : 'Bekliyor',
-                                            style: TextStyle(
-                                              color: paid
-                                                  ? c.success
-                                                  : c.warning,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
+                      _playerRow(reg, exempt: gkExempt && _isKeeper(reg)),
                   ],
                   if (club.isAdmin && unpaid.isNotEmpty) ...[
                     const SizedBox(height: 12),

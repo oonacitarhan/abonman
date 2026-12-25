@@ -1,1 +1,4 @@
 *.sh text eol=lf
+web/gizlilik.html text eol=lf
+web/kullanim-sartlari.html text eol=lf
+web/destek.html text eol=lf
