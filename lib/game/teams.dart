@@ -5,10 +5,11 @@ class TeamsTab extends StatefulWidget {
     super.key,
     required this.match,
     required this.roster,
+    this.goals = const [],
     required this.refresh,
   });
   final Json match;
-  final List<Json> roster;
+  final List<Json> roster, goals;
   final VoidCallback refresh;
   @override
   State<TeamsTab> createState() => _TeamsTabState();
@@ -414,7 +415,7 @@ class _TeamsTabState extends State<TeamsTab>
       return const EmptyView(
         'Kadro henüz hazır değil',
         detail: 'Takımları kurmak için en az iki oyuncu gerekiyor.',
-        icon: LucideIcons.users,
+        art: EmptyArt.squad,
       );
     }
     return PopScope(
@@ -433,20 +434,132 @@ class _TeamsTabState extends State<TeamsTab>
           if (!snapshot.hasData) {
             return const LoadingView(kind: LoadingKind.pitch);
           }
-          return _content([
+          final players = [
             for (final row in rows)
               Footballer.fromCard(
                 row,
                 snapshot.data![row['member_id']] ?? {},
                 _name(row),
               ),
-          ]);
+          ];
+          if (!context.club.enabled('voting') ||
+              !MatchVoting._available(widget.match, context.club)) {
+            return _content(players);
+          }
+          return _VoteScope.watch(context, widget.match, widget.roster, (
+            votes,
+          ) {
+            final result = votes.result;
+            final summary = result?.connectionState == ConnectionState.done
+                ? result?.data
+                : null;
+            return _content(
+              players,
+              ratings: _publishedRatings(players, summary),
+            );
+          });
         },
       ),
     );
   }
 
-  Widget _content(List<Footballer> players) {
+  Map<String, double> _publishedRatings(
+    List<Footballer> players,
+    Json? summary,
+  ) {
+    if (summary == null ||
+        summary['is_revealed'] != true ||
+        (summary['match_id'] != null &&
+            summary['match_id'] != widget.match['id'])) {
+      return const {};
+    }
+    final registrations = {
+      for (final p in players)
+        if (!p.keeper && _slots.containsKey(p.id)) p.member: p.id,
+    };
+    final ratings = <String, double>{};
+    for (final row in (summary['players'] as List? ?? const []).cast<Json>()) {
+      final id = registrations[row['member_id']];
+      final average = row['avg_rating'];
+      if (id != null &&
+          average is num &&
+          average >= 1 &&
+          average <= 10 &&
+          row['rating_count'] != 0) {
+        ratings[id] = (average * 10).round() / 10;
+      }
+    }
+    return ratings;
+  }
+
+  Widget _teamControls(List<Footballer> players, bool hasTeams) {
+    final draw = ActionButton(
+      hasTeams ? 'Yeniden çek' : 'Dengeli takımlar kur',
+      icon: LucideIcons.shuffle,
+      secondary: hasTeams,
+      onPressed: players.length < 2 ? null : () => _draw(players),
+    );
+    final actions = [
+      IconButton(
+        tooltip: 'Kura kısıtları',
+        onPressed: players.length < 2 ? null : () => _editConstraints(players),
+        icon: Badge(
+          isLabelVisible: _constraints.isNotEmpty,
+          label: Text('${_constraints.length}'),
+          child: const Icon(LucideIcons.link2),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Takım adları ve renkler',
+        onPressed: _edit,
+        icon: const Icon(LucideIcons.shirt),
+      ),
+      IconButton(
+        tooltip: 'Taktik notları',
+        onPressed: _editTactics,
+        icon: const Icon(LucideIcons.clipboardList),
+      ),
+      if (hasTeams)
+        IconButton(
+          tooltip: 'Mevkilere göre diz',
+          onPressed: () => setState(() => _arrange(players)),
+          icon: const Icon(LucideIcons.layoutGrid),
+        ),
+      // Reserve Undo's space so the first drag cannot move the pitch.
+      if (hasTeams || _dirty)
+        IconButton(
+          tooltip: 'Değişiklikleri geri al',
+          onPressed: _dirty ? () => setState(_reset) : null,
+          icon: const Icon(LucideIcons.undo2),
+        ),
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final drawWidth =
+            64 + MediaQuery.textScalerOf(context).scale(hasTeams ? 100 : 160);
+        if (box.maxWidth >= actions.length * 48 + drawWidth) {
+          return Row(
+            children: [
+              Expanded(child: draw),
+              ...actions,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            draw,
+            Wrap(alignment: WrapAlignment.spaceEvenly, children: actions),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _content(
+    List<Footballer> players, {
+    Map<String, double> ratings = const {},
+  }) {
     final c = context.c;
     final edit =
         context.club.isAdmin &&
@@ -461,6 +574,17 @@ class _TeamsTabState extends State<TeamsTab>
       }
     }
     final waiting = players.where((p) => !_slots.containsKey(p.id)).toList();
+    final assists = context.club.enabled('assists');
+    final totals = _tallies(widget.goals);
+    final contributions = <String, _Tally>{};
+    for (final p in players) {
+      final side = _slots[p.id]?.team;
+      if (side == null) continue;
+      final tally = totals[(id: p.member, side: side)];
+      if (tally == null) continue;
+      final visible = assists ? tally : (goals: tally.goals, assists: 0);
+      if (visible != _zero) contributions[p.id] = visible;
+    }
     final balance = evaluate(sides['A']!, sides['B']!);
     final summaryA = teamSummary(sides['A']!);
     final summaryB = teamSummary(sides['B']!);
@@ -480,7 +604,7 @@ class _TeamsTabState extends State<TeamsTab>
         'Takımlar henüz belli değil',
         detail:
             'Yönetici takımları yayınladığında dizilişi burada görebilirsin.',
-        icon: LucideIcons.shirt,
+        art: EmptyArt.groups,
       );
     }
 
@@ -531,13 +655,8 @@ class _TeamsTabState extends State<TeamsTab>
 
     final noteA = (_match['team_a_note'] as String?)?.trim();
     final noteB = (_match['team_b_note'] as String?)?.trim();
-    final formA = (_match['team_a_formation'] as String?)?.trim();
-    final formB = (_match['team_b_formation'] as String?)?.trim();
     final hasTacticsNote =
-        (noteA != null && noteA.isNotEmpty) ||
-        (noteB != null && noteB.isNotEmpty) ||
-        (formA != null && formA.isNotEmpty) ||
-        (formB != null && formB.isNotEmpty);
+        noteA?.isNotEmpty == true || noteB?.isNotEmpty == true;
 
     return SingleChildScrollView(
       padding: _pad,
@@ -548,53 +667,7 @@ class _TeamsTabState extends State<TeamsTab>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (edit) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: ActionButton(
-                        hasTeams ? 'Yeniden çek' : 'Dengeli takımlar kur',
-                        icon: LucideIcons.shuffle,
-                        secondary: hasTeams,
-                        onPressed: players.length < 2
-                            ? null
-                            : () => _draw(players),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Kura kısıtları',
-                      onPressed: players.length < 2
-                          ? null
-                          : () => _editConstraints(players),
-                      icon: Badge(
-                        isLabelVisible: _constraints.isNotEmpty,
-                        label: Text('${_constraints.length}'),
-                        child: const Icon(LucideIcons.link2),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Takım adları ve renkler',
-                      onPressed: _edit,
-                      icon: const Icon(LucideIcons.shirt),
-                    ),
-                    IconButton(
-                      tooltip: 'Taktik notları',
-                      onPressed: _editTactics,
-                      icon: const Icon(LucideIcons.clipboardList),
-                    ),
-                    if (hasTeams)
-                      IconButton(
-                        tooltip: 'Mevkilere göre diz',
-                        onPressed: () => setState(() => _arrange(players)),
-                        icon: const Icon(LucideIcons.layoutGrid),
-                      ),
-                    if (_dirty)
-                      IconButton(
-                        tooltip: 'Değişiklikleri geri al',
-                        onPressed: () => setState(_reset),
-                        icon: const Icon(LucideIcons.undo2),
-                      ),
-                  ],
-                ),
+                _teamControls(players, hasTeams),
                 if (minigames && !hasTeams && players.length >= 2) ...[
                   const SizedBox(height: 8),
                   ActionButton(
@@ -701,11 +774,12 @@ class _TeamsTabState extends State<TeamsTab>
                 _MatchCard(
                   _match,
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                    padding: const EdgeInsets.only(top: 8),
                     child: Column(
                       children: [
                         if (edit && selected != null)
                           Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 10),
                             padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
                             decoration: BoxDecoration(
                               color: c.tint(c.accent),
@@ -754,34 +828,50 @@ class _TeamsTabState extends State<TeamsTab>
                         else
                           Row(
                             children: [
+                              const SizedBox(width: 12),
                               Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: _TeamName('A', _match),
-                                ),
+                                flex: 3,
+                                child: _PitchTeam('A', _match, _slots),
                               ),
-                              if (valid && rated > 0)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
+                              if (widget.match['score_a'] != null &&
+                                  widget.match['score_b'] != null)
+                                Expanded(
+                                  flex: 2,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        "${widget.match['score_a']} – ${widget.match['score_b']}",
+                                        style: board(28),
+                                      ),
+                                    ),
                                   ),
-                                  child: Text(
-                                    'Denge %${balance.fairness}',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: c.secondary,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
+                                )
+                              else if (valid && rated > 0)
+                                Flexible(
+                                  flex: 2,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      'Denge %${balance.fairness}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: c.secondary,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                               Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerRight,
-                                  child: _TeamName('B', _match),
-                                ),
+                                flex: 3,
+                                child: _PitchTeam('B', _match, _slots),
                               ),
+                              const SizedBox(width: 12),
                             ],
                           ),
                         _gap,
@@ -789,6 +879,8 @@ class _TeamsTabState extends State<TeamsTab>
                           _match,
                           players,
                           _slots,
+                          contributions,
+                          ratings,
                           _selected,
                           edit ? _select : null,
                           (id, slot) => setState(() {
@@ -797,16 +889,12 @@ class _TeamsTabState extends State<TeamsTab>
                             _dirty = true;
                           }),
                         ),
-                        if (hasTacticsNote) ...[
-                          const SizedBox(height: 10),
+                        if (hasTacticsNote)
                           _TacticsNotesStrip(
                             match: _match,
                             noteA: noteA,
                             noteB: noteB,
-                            formA: formA,
-                            formB: formB,
                           ),
-                        ],
                       ],
                     ),
                   ),
@@ -961,11 +1049,30 @@ class _TeamsTabState extends State<TeamsTab>
                           ListTile(
                             onTap: edit ? () => _select(p.id) : null,
                             selected: p.id == _selected,
-                            title: Text(
-                              p.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
+                            minVerticalPadding: 10,
+                            title: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 12,
+                              children: [
+                                Text(
+                                  p.name,
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                if (contributions[p.id] case final stats?)
+                                  _ContributionIcons(stats, editable: edit),
+                                if (ratings[p.id] case final rating?)
+                                  _MatchRating(
+                                    rating,
+                                    height:
+                                        MediaQuery.textScalerOf(context)
+                                            .scale(18) +
+                                        5,
+                                  ),
+                              ],
                             ),
                             subtitle: Text(
                               [
@@ -975,6 +1082,7 @@ class _TeamsTabState extends State<TeamsTab>
                                 if (p.recentAverage != null)
                                   'Form ${_number(p.recentAverage!, 2)}',
                               ].join(' · '),
+                              style: const TextStyle(fontSize: 15),
                             ),
                             leading: SizedBox(
                               width: 28,
@@ -1030,21 +1138,20 @@ class _TeamComparisonStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final colorA = _color(match['team_a_color'] as String?);
-    final colorB = _color(match['team_b_color'] as String?);
-    final ringA = needsKitRing(colorA, c.dark);
-    final ringB = needsKitRing(colorB, c.dark);
-    final skillNames = skills.values.toList();
+    final stats = [
+      ('Genel puan', summaryA.avgOverall, summaryB.avgOverall),
+      if (showForm) ('Form', summaryA.avgForm, summaryB.avgForm),
+      if (summaryA.fieldCount > 0 && summaryB.fieldCount > 0)
+        for (final (i, label) in skills.values.indexed)
+          (label, summaryA.skillAverages[i], summaryB.skillAverages[i]),
+    ];
 
-    Widget dot(Color color, bool ring) => Container(
-      width: 9,
-      height: 9,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
-        border: Border.all(
-          color: ring ? (c.dark ? c.secondary : c.strong) : c.strong,
-          width: ring ? 1.3 : 0.8,
+    Widget score(num value, Alignment alignment) => Expanded(
+      child: Align(
+        alignment: alignment,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(_number(value), style: board(20, color: c.ink)),
         ),
       ),
     );
@@ -1052,71 +1159,47 @@ class _TeamComparisonStrip extends StatelessWidget {
     return Panel(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              dot(colorA, ringA),
-              const SizedBox(width: 6),
+              Expanded(child: _TeamName('A', match)),
+              const SizedBox(width: 8),
               Expanded(
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: _TeamName('B', match),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Divider(),
+          for (final (label, a, b) in stats)
+            Semantics(
+              label:
+                  "$label, ${_team(match, 'A')} ${_number(a)}, ${_team(match, 'B')} ${_number(b)}",
+              excludeSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
                   children: [
-                    Text(
-                      'Ort. ${_number(summaryA.avgOverall)} vs ${_number(summaryB.avgOverall)}',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: c.ink,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    if (showForm)
-                      Text(
-                        'Form ${_number(summaryA.avgForm)} vs ${_number(summaryB.avgForm)}',
+                    score(a, Alignment.centerLeft),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
                           color: c.secondary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
+                    ),
+                    score(b, Alignment.centerRight),
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              dot(colorB, ringB),
-            ],
-          ),
-          if (summaryA.fieldCount > 0 && summaryB.fieldCount > 0) ...[
-            const SizedBox(height: 8),
-            Divider(height: 1, color: c.line),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                for (int i = 0; i < skillNames.length; i++)
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text(
-                          skillNames[i],
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: c.muted),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${_number(summaryA.skillAverages[i])}·${_number(summaryB.skillAverages[i])}',
-                          style: board(14, color: c.secondary),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
             ),
-          ],
         ],
       ),
     );
@@ -1234,66 +1317,120 @@ class _KitEditorState extends State<_KitEditor> {
   }
 }
 
-class _TacticsNotesStrip extends StatelessWidget {
-  const _TacticsNotesStrip({
-    required this.match,
-    this.noteA,
-    this.noteB,
-    this.formA,
-    this.formB,
-  });
-
+class _PitchTeam extends StatelessWidget {
+  const _PitchTeam(this.side, this.match, this.slots);
+  final String side;
   final Json match;
-  final String? noteA, noteB, formA, formB;
+  final Map<String, Slot> slots;
+
+  String? get _formation {
+    final saved = (match['team_${side.toLowerCase()}_formation'] as String?)
+        ?.trim();
+    if (saved != null && saved.isNotEmpty && saved != 'Otomatik') return saved;
+
+    // Automatic layouts put the keeper alone at 10% from their own goal.
+    // Avoid guessing a formation for a freehand arrangement.
+    final rows = <double, int>{};
+    for (final slot in slots.values.where((s) => s.team == side)) {
+      final depth = side == 'A' ? slot.y : 100 - slot.y;
+      if (depth < 10 || depth >= 50) return null;
+      rows[depth] = (rows[depth] ?? 0) + 1;
+    }
+    if (rows.remove(10) != 1 || rows.isEmpty) return null;
+    final depths = rows.keys.toList()..sort();
+    for (var i = 1; i < depths.length; i++) {
+      if (depths[i] - depths[i - 1] < 5) return null;
+    }
+    return depths.map((y) => rows[y]).join('-');
+  }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    Widget row(String side, String? form, String? note) {
-      final hasForm = form != null && form.isNotEmpty;
-      final hasNote = note != null && note.isNotEmpty;
-      if (!hasForm && !hasNote) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final left = side == 'A';
+    final kit = KitBadge(
+      match['team_${side.toLowerCase()}_color'] as String?,
+      size: 30,
+    );
+    final form = _formation;
+    final fontSize = MediaQuery.textScalerOf(context).scale(17);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final stacked = box.maxWidth < 37 + fontSize * 3.2;
+        final labels = Column(
+          crossAxisAlignment: stacked
+              ? CrossAxisAlignment.center
+              : left
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.end,
           children: [
-            _TeamName(side, match),
-            if (hasForm) ...[
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: c.field,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: c.line),
-                ),
-                child: Text(form, style: board(12, color: c.secondary)),
+            Text(
+              _team(match, side),
+              maxLines: 2,
+              textAlign: stacked
+                  ? TextAlign.center
+                  : left
+                  ? TextAlign.left
+                  : TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            if (form != null)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(form, style: board(16, color: context.c.secondary)),
               ),
-            ],
-            if (hasNote) ...[
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  note,
-                  style: TextStyle(fontSize: 12.5, color: c.secondary),
-                ),
-              ),
-            ],
           ],
-        ),
-      );
-    }
+        );
+        if (stacked) {
+          return Column(children: [kit, const SizedBox(height: 2), labels]);
+        }
+        return Row(
+          textDirection: left ? TextDirection.ltr : TextDirection.rtl,
+          children: [
+            kit,
+            const SizedBox(width: 7),
+            Flexible(child: labels),
+          ],
+        );
+      },
+    );
+  }
+}
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: c.line)),
-      ),
+class _TacticsNotesStrip extends StatelessWidget {
+  const _TacticsNotesStrip({required this.match, this.noteA, this.noteB});
+  final Json match;
+  final String? noteA, noteB;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [row('A', formA, noteA), row('B', formB, noteB)],
+        children: [
+          for (final (side, note) in [('A', noteA), ('B', noteB)])
+            if (note != null && note.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(child: _TeamName(side, match)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        note,
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: context.c.secondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
       ),
     );
   }

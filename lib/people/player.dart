@@ -327,6 +327,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   else
                     EmptyView(
                       'Bu dönemde oynanmış maç yok',
+                      art: EmptyArt.stats,
                       action: table.period == null
                           ? null
                           : TextButton(
@@ -466,40 +467,106 @@ class _Numbers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final club = context.club;
+    final c = context.c;
     final scores = (stats['rating_form'] as List).cast<num>();
+    final winRate = (stats['win_rate'] as num?)?.toDouble() ?? 0;
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Metrics({
-            'Maç': stats['matches_played'],
-            'Galibiyet': stats['wins'],
-            'Kazanma': '%${rating(stats['win_rate'])}',
-          }),
+          Row(
+            children: [
+              FillRing(
+                value: winRate / 100,
+                size: 88,
+                stroke: 7,
+                semanticLabel: 'Kazanma oranı yüzde ${rating(winRate)}',
+                center: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('%${rating(winRate)}', style: board(24)),
+                    Text('kazanma', style: detailText(context)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text('${stats['matches_played']}', style: board(34)),
+                        const SizedBox(width: 6),
+                        Text('maç', style: detailText(context)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    RecordBar(
+                      wins: (stats['wins'] as num?)?.toInt() ?? 0,
+                      draws: (stats['draws'] as num?)?.toInt() ?? 0,
+                      losses: (stats['losses'] as num?)?.toInt() ?? 0,
+                      height: 8,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${stats['wins']} galibiyet · ${stats['draws']} beraberlik · ${stats['losses']} mağlubiyet',
+                      style: detailText(context),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
           const Divider(height: 28),
-          _Metrics({
-            'Gol': stats['goals'],
-            if (club.enabled('assists')) 'Asist': stats['assists'],
-            if (club.enabled('voting')) 'MVP': stats['mvps'],
-          }),
+          _Metrics(
+            {
+              'Gol': stats['goals'],
+              if (club.enabled('assists')) 'Asist': stats['assists'],
+              if (club.enabled('voting')) 'MVP': stats['mvps'],
+            },
+            icons: const {
+              'Gol': LucideIcons.target,
+              'Asist': LucideIcons.zap,
+              'MVP': LucideIcons.trophy,
+            },
+          ),
           if (stats['recent_form'].isNotEmpty) ...[
             const Divider(height: 28),
-            Text('Son maçlar · ${stats.record}', style: detailText(context)),
+            Text('Son maçlar', style: detailText(context)),
             gap,
             ResultMarks(stats['recent_form']),
           ],
           if (club.enabled('voting') && scores.isNotEmpty) ...[
             const Divider(height: 28),
-            Text(
-              "Son puanlar · Ortalama ${ratingFixed(stats['avg_rating'])} / 10",
-              style: detailText(context),
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 14,
+            Row(
               children: [
-                for (final score in scores)
-                  Text(ratingFixed(score), style: board(22)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Son puanlar', style: detailText(context)),
+                      const SizedBox(height: 4),
+                      Text(
+                        scores.map(ratingFixed).join('  ·  '),
+                        style: detailText(context).copyWith(color: c.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                if (scores.length > 1) ...[
+                  RatingSparkline(scores, width: 84, height: 36),
+                  const SizedBox(width: 12),
+                ],
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(ratingFixed(stats['avg_rating']), style: board(30)),
+                    Text('/ 10 ort.', style: detailText(context)),
+                  ],
+                ),
               ],
             ),
           ],
@@ -510,8 +577,9 @@ class _Numbers extends StatelessWidget {
 }
 
 class _Metrics extends StatelessWidget {
-  const _Metrics(this.values);
+  const _Metrics(this.values, {this.icons = const {}});
   final Json values;
+  final Map<String, IconData> icons;
   @override
   Widget build(BuildContext context) => Row(
     children: [
@@ -519,9 +587,18 @@ class _Metrics extends StatelessWidget {
         Expanded(
           child: Column(
             children: [
+              if (icons[e.key] != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Icon(
+                    icons[e.key],
+                    size: 18,
+                    color: context.c.secondary,
+                  ),
+                ),
               FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(e.value.toString(), style: board(28)),
+                child: Text(e.value.toString(), style: board(30)),
               ),
               Text(
                 e.key,

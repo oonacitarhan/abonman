@@ -416,91 +416,102 @@ class _MatchCardState extends State<MatchCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.open != null)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: widget.open,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Text(
-                            m.title.replaceAll('i', 'İ').toUpperCase(),
-                            style: board(32),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DateBlock(m.kickoff),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.open == null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          m.date,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      )
+                    else ...[
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: widget.open,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 40),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              m.title.replaceAll('i', 'İ').toUpperCase(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: board(28),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                ),
-                if (upcomingCalendar)
-                  IconButton(
-                    tooltip: 'Takvime ekle',
-                    onPressed: () => _exportCalendar(status),
-                    icon: Icon(
-                      LucideIcons.calendarPlus,
-                      size: 19,
-                      color: c.secondary,
-                    ),
-                  ),
-                IconButton(
-                  tooltip: 'Maçı paylaş',
-                  onPressed: () {
-                    final template = m.defaultShareTemplate;
-                    shareText(
-                      context,
-                      m.shareMessage(
-                        includeRoster: template == ShareTemplate.roster,
-                        template: template,
-                      ),
-                    );
-                  },
-                  icon: Icon(LucideIcons.share2, size: 19, color: c.secondary),
-                ),
-              ],
-            ),
-          Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: [
-                    Text(
-                      '${m.date} · ${m.time}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      m.format,
-                      style: TextStyle(
-                        color: c.secondary,
-                        fontWeight: FontWeight.w500,
-                      ),
+                      const SizedBox(height: 4),
+                    ],
+                    Wrap(
+                      spacing: 14,
+                      runSpacing: 4,
+                      children: [
+                        Fact(LucideIcons.clock, m.time),
+                        Fact(LucideIcons.users, m.format),
+                      ],
                     ),
                   ],
                 ),
               ),
-              if (widget.open == null && upcomingCalendar)
-                IconButton(
-                  tooltip: 'Takvime ekle',
-                  onPressed: () => _exportCalendar(status),
-                  icon: Icon(
-                    LucideIcons.calendarPlus,
-                    size: 19,
-                    color: c.secondary,
-                  ),
+              if (upcomingCalendar || widget.open != null)
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (upcomingCalendar)
+                      IconButton(
+                        tooltip: 'Takvime ekle',
+                        onPressed: () => _exportCalendar(status),
+                        icon: Icon(
+                          LucideIcons.calendarPlus,
+                          size: 19,
+                          color: c.secondary,
+                        ),
+                      ),
+                    if (widget.open != null)
+                      IconButton(
+                        tooltip: 'Maçı paylaş',
+                        onPressed: () {
+                          final template = m.defaultShareTemplate;
+                          shareText(
+                            context,
+                            m.shareMessage(
+                              includeRoster: template == ShareTemplate.roster,
+                              template: template,
+                            ),
+                          );
+                        },
+                        icon: Icon(
+                          LucideIcons.share2,
+                          size: 19,
+                          color: c.secondary,
+                        ),
+                      ),
+                  ],
                 ),
             ],
+          ),
+          const SizedBox(height: 8),
+          KitVersus(
+            nameA: '${m.row['team_a_name'] ?? 'A'}',
+            nameB: '${m.row['team_b_name'] ?? 'B'}',
+            colorA: m.row['team_a_color'] as String?,
+            colorB: m.row['team_b_color'] as String?,
+            scoreA: m.status == 'completed' ? m.row['score_a'] as int? : null,
+            scoreB: m.status == 'completed' ? m.row['score_b'] as int? : null,
+            large: true,
           ),
           if (m.venue != null)
             Padding(
@@ -625,6 +636,8 @@ class _MatchCardState extends State<MatchCard> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Icon(LucideIcons.users, size: 20, color: c.secondary),
+                  const SizedBox(width: 8),
                   Text('${m.main.length}/${m.capacity}', style: board(28)),
                   const SizedBox(width: 7),
                   Text(
@@ -695,14 +708,16 @@ class _MatchCardState extends State<MatchCard> {
                 spacing: 16,
                 children: [
                   if (m.hasQuota)
-                    Text(
+                    Fact(
+                      LucideIcons.hand,
                       'Kaleci ${m.keepers}/${m.quota}',
-                      style: TextStyle(color: c.info),
+                      color: c.info,
                     ),
                   if (m.waiting.isNotEmpty)
-                    Text(
+                    Fact(
+                      LucideIcons.clock,
                       '${m.waiting.length} yedek',
-                      style: TextStyle(color: c.warning),
+                      color: c.warning,
                     ),
                 ],
               ),
@@ -715,7 +730,7 @@ class _MatchCardState extends State<MatchCard> {
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 child: Row(
                   children: [
-                    Expanded(child: _Preview(m.main)),
+                    Expanded(child: _Preview(m.main, m.row)),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Row(
@@ -1043,30 +1058,31 @@ class _StadiumCountdown extends StatelessWidget {
 }
 
 class _Preview extends StatelessWidget {
-  const _Preview(this.players);
+  const _Preview(this.players, this.match);
   final List<Json> players;
+  final Json match;
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxSlots = ((constraints.maxWidth - 10) / 23).floor().clamp(0, 7);
+        final maxSlots = ((constraints.maxWidth - 14) / 31).floor().clamp(0, 7);
         var count = players.length.clamp(0, maxSlots);
         var overflow = players.length - count;
         if (overflow > 0 && count > 0) {
-          final neededWidth = count * 23 + 34;
+          final neededWidth = count * 31 + 42;
           if (neededWidth > constraints.maxWidth) {
             count = (count - 1).clamp(0, players.length);
             overflow = players.length - count;
           }
         }
         return SizedBox(
-          height: 32,
+          height: 40,
           child: Stack(
             children: [
               for (int i = 0; i < count; i++)
                 Positioned(
-                  left: i * 23,
+                  left: i * 31,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: c.surface,
@@ -1074,22 +1090,28 @@ class _Preview extends StatelessWidget {
                     ),
                     child: Padding(
                       padding: const EdgeInsets.all(2),
-                      child: PersonAvatar(
+                      child: KitAvatar(
                         playerName(players[i]['group_members']),
-                        size: 28,
+                        size: 36,
                         url:
                             players[i]['group_members']['profiles']?['avatar_url'],
+                        kit: switch (players[i]['team']) {
+                          'A' => match['team_a_color'] as String?,
+                          'B' => match['team_b_color'] as String?,
+                          _ => null,
+                        },
+                        keeper: players[i]['slot_type'] == 'gk',
                       ),
                     ),
                   ),
                 ),
               if (overflow > 0)
                 Positioned(
-                  left: count * 23,
-                  top: 2,
+                  left: count * 31,
+                  top: 4,
                   child: Container(
-                    height: 28,
-                    constraints: const BoxConstraints(minWidth: 28),
+                    height: 32,
+                    constraints: const BoxConstraints(minWidth: 32),
                     padding: const EdgeInsets.symmetric(horizontal: 7),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(

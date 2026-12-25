@@ -6,7 +6,7 @@ Private Turkish football groups, squads and season results on Android, iOS and [
 | --- | --- | --- |
 | ![Match list](docs/screenshots/maclar-dark.png) | ![Pitch](docs/screenshots/game_pitch.png) | ![Card](docs/screenshots/people_dark.png) |
 
-These previews use sample players and scores. See the roster in [dark](docs/screenshots/roster-dark.png) and [light](docs/screenshots/roster-light.png) themes, [player setup](docs/screenshots/player-setup.png), [season dates](docs/screenshots/season-editor.png), the [light match list](docs/screenshots/maclar-light.png), [match totals](docs/screenshots/match-totals.png) and [voting](docs/screenshots/game_vote.png).
+These previews use sample players and scores. See the roster in [dark](docs/screenshots/roster-dark.png) and [light](docs/screenshots/roster-light.png) themes, [player setup](docs/screenshots/player-setup.png), [season dates](docs/screenshots/season-editor.png), the [light match list](docs/screenshots/maclar-light.png), [match totals](docs/screenshots/match-totals.png), [voting](docs/screenshots/game_vote.png) and [individual rankings](docs/screenshots/ballot-results.png).
 
 ## Joining the project on a Mac
 
@@ -100,6 +100,8 @@ Owners and admins create or edit seasons in **Profil → Yönetim paneli → Sez
 
 ## After the match
 
+The **Takımlar** pitch shows goals and assists as ball and boot icons beside each player. After voting closes and results are published, a colored badge under each portrait shows the player's average match rating. In **Skor ve oy**, use **Oyuncu sıralaması** to sort by points, average rating, goals, assists or MVP votes.
+
 In the match's **Skor ve oy** tab, organizers can use **Golleri ve asistleri düzenle** to adjust every player's totals in one list. Save once, then use **Skoru gir** to confirm the score and complete the match. The goal counters and the official score can differ, for example when a scorer is unknown.
 
 Players who took part get a prompt on launch or resume while voting is open. **Şimdi değil** dismisses it on that device. The ballot stays accessible from the match. **Atla** skips one player. **Puan vermeden bitir** records a response without giving anyone a score. The MVP pick is optional. Goalkeepers can vote but receive no skill ratings.
@@ -108,7 +110,9 @@ Players who took part get a prompt on launch or resume while voting is open. **�
 
 For existing installations, check the hosted migration history before applying missing [migrations](supabase/migrations) in order. This client requires [0021_overall_match_rating.sql](supabase/migrations/0021_overall_match_rating.sql) after 0019 and 0020, and [0022_remove_group_member.sql](supabase/migrations/0022_remove_group_member.sql) for removing players. It accepts an overall score without a skill breakdown and preserves support for older ballots. Apply it once, before releasing the client. Replaying it would overwrite newer overall scores on detailed ballots.
 
-For a **new empty project** apply migrations 0001–0021 in order using the Supabase CLI, then deploy the functions from the repository root.
+The hosted database already has [0023_block_players.sql](supabase/migrations/0023_block_players.sql) under the name `block_players`. For **Saha hesabı**, apply [0024_self_report_match_fees.sql](supabase/migrations/0024_self_report_match_fees.sql) once before releasing this client. With `fee_ledger` enabled, players can report their own share in **Kadro → Saha hesabı → Ödedim** and withdraw it with **Geri al**. Existing organizer records remain under organizer control.
+
+For a **new empty project** apply migrations 0001–0024 in order using the Supabase CLI, then deploy the functions from the repository root.
 
 ```sh
 supabase login

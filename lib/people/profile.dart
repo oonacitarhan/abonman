@@ -114,8 +114,25 @@ class ProfilePage extends StatelessWidget {
                     if (p['username'] != null)
                       Text("@${p['username']}", style: detailText(context)),
                     if (email != null) Text(email, style: detailText(context)),
-                    const SizedBox(height: 4),
-                    Text(p.identity, style: detailText(context)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (p['shirt_number'] != null)
+                          NumberPlate('#${p['shirt_number']}'),
+                        for (final (i, code) in p.positionsPlayed.indexed)
+                          PositionTag(code, primary: i == 0),
+                        if (p['dominant_foot'] != null)
+                          Text(
+                            p['dominant_foot'] == 'İkisi'
+                                ? 'İki ayak'
+                                : '${p['dominant_foot']} ayak',
+                            style: detailText(context),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
