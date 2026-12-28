@@ -7,7 +7,7 @@ Everything App Store Connect asks for, ready to paste. The store copy is Turkish
 1. Database: migrations 0021, 0022 and 0023 have been live since 18 December 2026. Do not replay 0021, it would overwrite newer overall scores.
 2. Deploy `main` to Vercel. Then open [abonman.vercel.app/gizlilik](https://abonman.vercel.app/gizlilik), [/kullanim-sartlari](https://abonman.vercel.app/kullanim-sartlari) and [/destek](https://abonman.vercel.app/destek).
 3. Create the review account (see [App Review](#app-review)).
-4. Build and upload `1.0.0+5` as described in the README, then pick that build on the version page.
+4. Build and upload `1.0.1+6` as described in the README, then pick that build on the version page.
 
 ## App information
 
