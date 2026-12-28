@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
     show PostgrestException, SignOutScope, UserAttributes;
 
 import 'avatar.dart';
+import 'blocked.dart';
 import 'data.dart';
 import 'player.dart';
 import 'policy.dart';
@@ -239,6 +240,12 @@ class ProfilePage extends StatelessWidget {
             child: Column(
               children: [
                 const AppearanceSwitch(),
+                const Divider(),
+                _Link(
+                  'Engellenen oyuncular',
+                  LucideIcons.ban,
+                  () => push<void>(context, const BlockedPlayersPage()),
+                ),
                 const Divider(),
                 _Link(
                   'Gizlilik politikası',

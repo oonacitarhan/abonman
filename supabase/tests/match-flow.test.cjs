@@ -745,6 +745,73 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     await scalar("select rpc_delete_group($1,'Pazar Ekibi')", gid);
   });
 
+  await t.test("a block is private to the blocker, follows the account and leaves the squad alone", async () => {
+    await login(0);
+    const side = await scalar("select rpc_create_group('Engel Ekibi')");
+    const gid = side.group_id;
+    const code = await scalar("select rpc_get_group_invite_code($1)", gid);
+    const guest = await scalar("insert into group_members(group_id,is_guest,guest_name) values ($1,true,'Misafir') returning id", gid);
+    const id = await scalar("insert into matches(group_id,created_by,title,kickoff_at) values ($1,$2,'Engel maçı',now()+interval '2 days') returning id", gid, side.member_id);
+    const members = [side.member_id];
+    for (const i of [1, 2]) {
+      await login(i);
+      members.push((await scalar("select rpc_bootstrap_or_join_group($1)", code)).member_id);
+      await scalar("select rpc_join_match($1)", id);
+    }
+    const squad = () => rows("select member_id,status,queue_order from match_registrations where match_id=$1 order by queue_order", id);
+    const before = await squad();
+    const list = () => scalar("select rpc_get_blocked_users()");
+
+    await login(1);
+    assert.deepEqual(await list(), []);
+    await assert.rejects(scalar("select rpc_block_member($1)", members[1]), /Kendini/);
+    await assert.rejects(scalar("select rpc_block_member($1)", guest), /hesabı olan/);
+    await assert.rejects(scalar("select rpc_block_member($1)", randomUUID()), /bulunamadı/);
+    const blocked = await scalar("select rpc_block_member($1)", members[2]);
+    assert.equal(blocked.length, 1);
+    assert.equal(blocked[0].blocked_id, users[2]);
+    assert.ok(blocked[0].blocked_name);
+    assert.ok(blocked[0].member_ids.includes(members[2]));
+    for (const memberId of blocked[0].member_ids) {
+      assert.equal(await scalar("select is_group_member(group_id) from group_members where id=$1", memberId), true);
+    }
+    assert.deepEqual(await scalar("select rpc_block_member($1)", members[2]), blocked, "blocking twice changes nothing");
+    assert.deepEqual(await squad(), before);
+    await assert.rejects(rows("select * from abonman_private.user_blocks"), /permission denied/);
+
+    // Nobody else sees the block, not even the owner or the blocked player.
+    for (const i of [0, 2]) {
+      await login(i);
+      assert.deepEqual(await list(), []);
+    }
+    await login(8);
+    await assert.rejects(scalar("select rpc_block_member($1)", members[2]), /bulunamadı/);
+    assert.deepEqual(await scalar("select rpc_unblock_user($1)", users[2]), []);
+
+    // Leaving and rejoining does not lift the block. The old membership stays
+    // listed so the name also stays hidden in past match logs.
+    await login(2);
+    await scalar("select rpc_leave_group($1)", gid);
+    await login(1);
+    assert.ok((await list())[0].member_ids.includes(members[2]));
+    await login(2);
+    await scalar("select rpc_bootstrap_or_join_group($1)", code);
+    await login(1);
+    assert.ok((await list())[0].member_ids.includes(members[2]));
+    assert.deepEqual(await scalar("select rpc_unblock_user($1)", users[2]), []);
+    assert.deepEqual(await list(), []);
+
+    await db.exec("reset role");
+    await db.exec("set role anon");
+    for (const call of ["rpc_get_blocked_users()", `rpc_block_member('${members[2]}')`, `rpc_unblock_user('${users[2]}')`]) {
+      await assert.rejects(scalar(`select ${call}`), /permission denied/);
+    }
+    await db.exec("reset role");
+    await db.exec("set role authenticated");
+    await login(0);
+    await scalar("select rpc_delete_group($1,'Engel Ekibi')", gid);
+  });
+
   await t.test("independent counters preserve existing linked goals, reject stale edits and respect the assist toggle", async () => {
     await login(0);
     const id = await scalar("insert into matches(group_id,title,kickoff_at) values ($1,'Goller',now()+interval '1 day') returning id", group);

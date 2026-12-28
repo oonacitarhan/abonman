@@ -53,7 +53,7 @@ class MatchesPage extends StatelessWidget {
           db
               .from('matches')
               .select(
-                '$_details,mvp:group_members!matches_mvp_member_id_fkey(guest_name,profiles(display_name))',
+                '$_details,mvp:group_members!matches_mvp_member_id_fkey(id,guest_name,profiles(display_name))',
               )
               .eq('group_id', groupId)
               .or('kickoff_at.lt.$cutoff,status.in.(completed,cancelled)')
@@ -314,7 +314,7 @@ class MatchPage extends StatelessWidget {
       read: () => db
           .from('matches')
           .select(
-            '$_details,$_roster,match_activity_log(message_tr,created_at),'
+            '$_details,$_roster,match_activity_log(message_tr,created_at,actor_member_id,target_member_id,metadata),'
             'match_goals(team,scorer_member_id,assist_member_id,minute,created_at)',
           )
           .eq('id', matchId)
