@@ -19,6 +19,8 @@ export 'package:lucide_icons_flutter/lucide_icons.dart';
 
 export 'theme.dart';
 export 'web_helpers.dart';
+export 'illustrations.dart';
+export 'visuals.dart';
 export 'widgets.dart';
 
 typedef Json = Map<String, dynamic>;

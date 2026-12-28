@@ -115,8 +115,25 @@ class ProfilePage extends StatelessWidget {
                     if (p['username'] != null)
                       Text("@${p['username']}", style: detailText(context)),
                     if (email != null) Text(email, style: detailText(context)),
-                    const SizedBox(height: 4),
-                    Text(p.identity, style: detailText(context)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (p['shirt_number'] != null)
+                          NumberPlate('#${p['shirt_number']}'),
+                        for (final (i, code) in p.positionsPlayed.indexed)
+                          PositionTag(code, primary: i == 0),
+                        if (p['dominant_foot'] != null)
+                          Text(
+                            p['dominant_foot'] == 'İkisi'
+                                ? 'İki ayak'
+                                : '${p['dominant_foot']} ayak',
+                            style: detailText(context),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -139,7 +156,7 @@ class ProfilePage extends StatelessWidget {
                 _Link(
                   'Şifre değiştir',
                   LucideIcons.keyRound,
-                  () => sheet<void>(context, const _ChangePassword()),
+                  () => sheet<void>(context, const ChangePassword()),
                 ),
               ],
             ),
@@ -288,13 +305,14 @@ class _Link extends StatelessWidget {
   );
 }
 
-class _ChangePassword extends StatefulWidget {
-  const _ChangePassword();
+class ChangePassword extends StatefulWidget {
+  const ChangePassword({super.key, this.onReset});
+  final Future<void> Function(String)? onReset;
   @override
-  State<_ChangePassword> createState() => _ChangePasswordState();
+  State<ChangePassword> createState() => _ChangePasswordState();
 }
 
-class _ChangePasswordState extends State<_ChangePassword> {
+class _ChangePasswordState extends State<ChangePassword> {
   final _form = GlobalKey<FormState>();
   String _password = '';
   bool _obscure = true;
@@ -309,6 +327,10 @@ class _ChangePasswordState extends State<_ChangePassword> {
       _error = null;
     });
     try {
+      if (widget.onReset case final reset?) {
+        await reset(_password);
+        return;
+      }
       await db.auth.updateUser(UserAttributes(password: _password));
       if (!mounted) return;
       Navigator.pop(context);

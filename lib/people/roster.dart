@@ -189,12 +189,13 @@ class _RosterPageState extends State<RosterPage> {
               if (players.isEmpty) {
                 return EmptyView(
                   'Henüz oyuncu yok',
+                  art: EmptyArt.squad,
                   detail: 'Davetle gruba katılan oyuncular burada görünür.',
                 );
               }
               return EmptyView(
                 'Eşleşen oyuncu yok',
-                icon: LucideIcons.search,
+                art: EmptyArt.search,
                 action: TextButton(
                   onPressed: () => setState(() {
                     position = '';
@@ -219,10 +220,6 @@ class _RosterPageState extends State<RosterPage> {
                 .clamp(1.0, double.infinity);
             final compact =
                 MediaQuery.sizeOf(context).width < 340 || textScale > 1.2;
-            final subtitle = [
-              if (row.rosterSubtitle.isNotEmpty) row.rosterSubtitle,
-              if (compact && badge != null) badge,
-            ].join(' · ');
             return Column(
               children: [
                 const Divider(height: 1),
@@ -244,10 +241,11 @@ class _RosterPageState extends State<RosterPage> {
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Row(
                       children: [
-                        PersonAvatar(
+                        KitAvatar(
                           row.name,
                           url: row['avatar_url'],
-                          size: 44,
+                          size: 48,
+                          keeper: row.goalkeeper,
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -303,12 +301,23 @@ class _RosterPageState extends State<RosterPage> {
                                   ],
                                 ],
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: detailText(context),
+                              const SizedBox(height: 5),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (row['shirt_number'] != null)
+                                    NumberPlate('#${row['shirt_number']}'),
+                                  PositionTag(row.positionsPlayed.first),
+                                  if (row.positionsPlayed.length > 1)
+                                    Text(
+                                      row.positionsPlayed.skip(1).join(' · '),
+                                      style: detailText(context),
+                                    ),
+                                  if (compact && badge != null)
+                                    Text(badge, style: detailText(context)),
+                                ],
                               ),
                             ],
                           ),
@@ -383,16 +392,32 @@ class _FormColumns extends StatelessWidget {
         : ResultMarks(form, cellWidth: 22 * scale);
     final score = header
         ? Text('Ort. / 10', style: detail)
-        : Text(
-            ratingFixed(average),
-            maxLines: 1,
-            semanticsLabel: average == null
-                ? 'Puan yok'
-                : 'Ortalama ${ratingFixed(average)} / 10',
-            style: board(
-              23,
-              color: average == null ? context.c.muted : context.c.ink,
-            ),
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                ratingFixed(average),
+                maxLines: 1,
+                semanticsLabel: average == null
+                    ? 'Puan yok'
+                    : 'Ortalama ${ratingFixed(average)} / 10',
+                style: board(
+                  23,
+                  color: average == null ? context.c.muted : context.c.ink,
+                ),
+              ),
+              const SizedBox(height: 3),
+              SizedBox(
+                width: 44,
+                child: ValueMeter(
+                  average?.toDouble() ?? 0,
+                  max: 10,
+                  height: 4,
+                  color: average == null ? context.c.muted : context.c.accent,
+                ),
+              ),
+            ],
           );
     if (stacked || !showAverage) {
       return Column(

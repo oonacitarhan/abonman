@@ -88,10 +88,17 @@ class PageHead extends StatelessWidget {
 }
 
 class PersonAvatar extends StatelessWidget {
-  const PersonAvatar(this.name, {super.key, this.url, this.size = 40});
+  const PersonAvatar(
+    this.name, {
+    super.key,
+    this.url,
+    this.size = 40,
+    this.fallbackColor,
+  });
   final String name;
   final String? url;
   final double size;
+  final Color? fallbackColor;
   @override
   Widget build(BuildContext context) {
     final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
@@ -102,14 +109,19 @@ class PersonAvatar extends StatelessWidget {
               .replaceAll('i', 'İ')
               .toUpperCase();
     final placeholder = ColoredBox(
-      color: context.c.pressed,
+      color: fallbackColor ?? context.c.pressed,
       child: Center(
-        child: Text(
-          initials,
-          style: TextStyle(
-            fontSize: size * .37,
-            fontWeight: FontWeight.w600,
-            color: context.c.ink,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            initials,
+            style: TextStyle(
+              fontSize: size * .37,
+              fontWeight: FontWeight.w600,
+              color: fallbackColor == null
+                  ? context.c.ink
+                  : kitInk(fallbackColor!),
+            ),
           ),
         ),
       ),
@@ -132,11 +144,21 @@ class PersonAvatar extends StatelessWidget {
 }
 
 class EmptyView extends StatelessWidget {
-  const EmptyView(this.title, {super.key, this.detail, this.action, this.icon});
+  const EmptyView(
+    this.title, {
+    super.key,
+    this.detail,
+    this.action,
+    this.icon,
+    this.art,
+  });
   final String title;
   final String? detail;
   final Widget? action;
   final IconData? icon;
+
+  /// Illustration shown above the title. Replaces [icon] when both are set.
+  final EmptyArt? art;
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
@@ -144,7 +166,12 @@ class EmptyView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null)
+          if (art != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: EmptyIllustration(art!),
+            )
+          else if (icon != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 14),
               child: Icon(icon, size: 30, color: context.c.secondary),
@@ -676,6 +703,45 @@ class _ActionButtonState extends State<ActionButton> {
   }
 }
 
+/// Keep all ranking choices visible, including on narrow screens.
+class RankingOptions<T extends Object> extends StatelessWidget {
+  const RankingOptions({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final Map<T, String> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final option in options.entries)
+          ChoiceChip(
+            label: Text(option.value),
+            labelStyle: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: c.ink,
+            ),
+            selected: selected == option.key,
+            selectedColor: c.tint(c.accent),
+            checkmarkColor: c.accent,
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            onSelected: (_) => onSelected(option.key),
+          ),
+      ],
+    );
+  }
+}
+
 /// Tactile 1–10 point selector in a one-handed 5×2 grid with WCAG 1.4.1 non-color active state.
 class TenPointPicker extends StatelessWidget {
   const TenPointPicker({
@@ -684,6 +750,7 @@ class TenPointPicker extends StatelessWidget {
     required this.onChanged,
     this.label,
     this.enabled = true,
+    this.large = false,
   });
 
   final int? value;
@@ -691,15 +758,20 @@ class TenPointPicker extends StatelessWidget {
   final String? label;
   final bool enabled;
 
+  /// Taller cells with bigger numerals for the one required rating.
+  final bool large;
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final gapSize = large ? 8.0 : 6.0;
     Widget row(int start) => Row(
       children: [
         for (int n = start; n < start + 5; n++) ...[
-          if (n > start) const SizedBox(width: 6),
+          if (n > start) SizedBox(width: gapSize),
           Expanded(
             child: _TenPointCell(
+              large: large,
               number: n,
               selected: value == n,
               enabled: enabled,
@@ -727,21 +799,24 @@ class TenPointPicker extends StatelessWidget {
                   child: Text(
                     label!,
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: c.secondary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: c.ink,
                     ),
                   ),
                 ),
                 Text(
                   value != null ? '$value / 10' : '–',
-                  style: board(17, color: value != null ? c.accent : c.muted),
+                  style: board(
+                    21,
+                    color: value != null ? c.accent : c.secondary,
+                  ),
                 ),
               ],
             ),
           ),
         row(1),
-        const SizedBox(height: 6),
+        SizedBox(height: gapSize),
         row(6),
       ],
     );
@@ -755,8 +830,10 @@ class _TenPointCell extends StatelessWidget {
     required this.enabled,
     required this.onTap,
     this.label,
+    this.large = false,
   });
 
+  final bool large;
   final int number;
   final bool selected;
   final bool enabled;
@@ -782,7 +859,7 @@ class _TenPointCell extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: BorderSide(
-              color: selected ? c.accent : c.line,
+              color: selected ? c.accent : c.strong,
               width: selected ? 2 : 1,
             ),
           ),
@@ -790,17 +867,22 @@ class _TenPointCell extends StatelessWidget {
           child: InkWell(
             onTap: enabled ? onTap : null,
             child: SizedBox(
-              height: 44,
+              height: large ? 56 : 48,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    '$number',
-                    style: board(
-                      selected ? 19 : 18,
-                      color: selected
-                          ? c.onAccent
-                          : (enabled ? c.ink : c.muted),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '$number',
+                        style: board(
+                          large ? (selected ? 28 : 26) : (selected ? 23 : 22),
+                          color: selected
+                              ? c.onAccent
+                              : (enabled ? c.ink : c.muted),
+                        ),
+                      ),
                     ),
                   ),
                   if (selected)

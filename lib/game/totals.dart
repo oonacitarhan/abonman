@@ -6,6 +6,14 @@ typedef _TotalsResult = ({bool saved, bool syncScore, int scoreA, int scoreB});
 
 const _zero = (goals: 0, assists: 0);
 
+String _contributions(_Tally? tally, {required bool assists}) {
+  if (tally == null) return '';
+  return [
+    if (tally.goals > 0) '${tally.goals} gol',
+    if (assists && tally.assists > 0) '${tally.assists} asist',
+  ].join(' · ');
+}
+
 Map<_PlayerSide, _Tally> _tallies(List<Json> events) {
   final totals = <_PlayerSide, _Tally>{};
   for (final event in events) {

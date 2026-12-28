@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'core.dart';
 import 'people/people.dart';
 import 'settings.dart';
+import 'recovery.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key, this.invite = '', this.onConsumeInvite});
@@ -152,25 +153,30 @@ class _AuthPageState extends State<AuthPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Image.asset(
-                          'assets/brand/kadrodayim.png',
-                          width: 52,
-                          height: 52,
-                        ),
-                        const SizedBox(width: 10),
-                        const Text(
-                          'Abonman',
-                          style: TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -.6,
+                    SizedBox(
+                      width: double.infinity,
+                      child: Stack(
+                        children: [
+                          const Positioned.fill(child: PitchLines()),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Row(
+                              children: [
+                                const BrandMark(size: 52),
+                                const SizedBox(width: 14),
+                                Flexible(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text('ABONMAN', style: board(34)),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 36),
+                    const SizedBox(height: 14),
                     Text(
                       register ? 'Hesap oluştur' : 'Giriş yap',
                       style: const TextStyle(
@@ -405,10 +411,7 @@ class _PasswordResetDialogState extends State<_PasswordResetDialog> {
       _error = null;
     });
     try {
-      await db.auth.resetPasswordForEmail(
-        mail,
-        redirectTo: appUrl.startsWith('http') ? appUrl : null,
-      );
+      await requestRecovery(mail);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) {

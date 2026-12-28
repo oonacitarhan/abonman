@@ -156,7 +156,7 @@ void main() {
   testWidgets(
     'Search by secondary position, inspect player and see season stats',
     (tester) async {
-      phone(tester, const Size(360, 800));
+      phone(tester, Size(360, capture ? 1500 : 800));
 
       await tester.pumpWidget(page(const RosterPage()));
       await tester.pumpAndSettle();
@@ -240,7 +240,7 @@ void main() {
   testWidgets(
     'Profile validates usernames and keeps the first position primary',
     (tester) async {
-      tester.view.physicalSize = const Size(360, 800);
+      tester.view.physicalSize = Size(360, capture ? 1500 : 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -273,7 +273,7 @@ void main() {
   testWidgets('New players choose positions and foot and can add a photo', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(360, 800);
+    tester.view.physicalSize = Size(360, capture ? 1500 : 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);

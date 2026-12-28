@@ -91,6 +91,7 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     await assert.rejects(scalar("select rpc_get_match_og_preview($1)", randomUUID()), /permission denied/);
     await assert.rejects(scalar("select rpc_lookup_password_login('abc', repeat('0', 64))"), /permission denied/);
     await assert.rejects(scalar("select rpc_get_group_invite_code($1)", group), /permission denied/);
+    await assert.rejects(scalar("select rpc_toggle_fee_paid($1,$2,true)", randomUUID(), owner.member_id), /permission denied/);
 
     // service_role CAN still call rpc_check_group_status (used by password-register)
     await db.exec("reset role");
@@ -307,6 +308,7 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.deepEqual(await rows("select recent_form, avg_rating from rpc_get_roster_form($1)", second.group_id),
       [{ recent_form: [], avg_rating: null }]);
     await assert.rejects(scalar("select rpc_join_match($1)", match), /üye/);
+    await assert.rejects(scalar("select rpc_toggle_fee_paid($1,$2,true)", match, owner.member_id), /bulunamadı/);
     await assert.rejects(scalar("select rpc_save_match_totals($1,$2,'[]'::jsonb)", second.group_id, match), /istatistikleri/);
     const other = await scalar("select rpc_bootstrap_or_join_group($1)", invite);
     assert.equal(other.group_id, group);
@@ -315,6 +317,8 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.equal(await scalar("select count(*) from matches"), 1);
     assert.equal(await scalar("select is_group_admin($1)", group), false);
     assert.equal(await scalar("select is_group_admin($1)", second.group_id), true);
+    await assert.rejects(scalar("select rpc_toggle_fee_paid($1,$2,true)", match, second.member_id), /bulunamadı/);
+    await assert.rejects(scalar("select rpc_toggle_fee_paid($1,$2,true)", match, owner.member_id), /kendi ödemeni/);
   });
 
   await t.test("ordinary queue order survives a duplicate request and two withdrawals", async () => {
@@ -351,6 +355,73 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     select g.user_id, r.status, r.slot_type, r.waitlist_position from match_registrations r
     join group_members g on g.id=r.member_id where r.match_id=$1 order by r.queue_order
   `, id);
+
+  await t.test("Saha hesabı: members can only report and withdraw their own eligible payments", async () => {
+    await login(0);
+    const id = await newMatch("Saha hesabı", 3, true);
+    const members = [];
+    for (let i = 0; i < 7; i++) {
+      await login(i);
+      const reg = await scalar("select rpc_join_match($1,$2)", id, i === 1 ? "gk" : "outfield");
+      assert.equal(reg.status, i < 6 ? "main" : "waitlist");
+      members.push(reg.member_id);
+    }
+    const mark = (i, paid) => scalar("select rpc_toggle_fee_paid($1,$2,$3)", id, members[i], paid);
+    await login(2);
+    await assert.rejects(mark(2, true), /saha hesabı kapalı/);
+    await login(0);
+    await db.query("update groups set settings=jsonb_set(settings,'{feature_toggles,fee_ledger}','true') where id=$1", [group]);
+    await scalar("select rpc_set_match_fee($1,1500,true)", id);
+    const before = await queue(id);
+
+    await login(2);
+    await assert.rejects(scalar("select rpc_set_match_fee($1,1,false)", id), /yöneticiler/);
+    await assert.rejects(mark(3, true), /kendi ödemeni/);
+    assert.deepEqual(await rows(`
+      update match_registrations set fee_paid=true
+      where group_id=$1 and match_id=$2 and member_id=$3 returning id
+    `, group, id, members[2]), []);
+    const reported = await mark(2, true);
+    assert.equal(reported.fee_paid, true);
+    assert.equal(reported.fee_self_reported, true);
+    assert.ok(reported.fee_paid_at);
+    assert.deepEqual(await mark(2, true), reported);
+    await login(3);
+    await assert.rejects(mark(2, false), /kendi ödemeni/);
+    await login(2);
+    const withdrawn = await mark(2, false);
+    assert.equal(withdrawn.fee_paid, false);
+    assert.equal(withdrawn.fee_paid_at, null);
+    assert.equal(withdrawn.fee_self_reported, false);
+    await mark(2, true);
+
+    await login(0);
+    assert.equal((await mark(2, false)).fee_paid, false);
+    const recorded = await mark(2, true);
+    assert.equal(recorded.fee_self_reported, false);
+    await login(2);
+    assert.deepEqual(await mark(2, true), recorded);
+    await assert.rejects(mark(2, false), /Yöneticinin/);
+    assert.deepEqual(await queue(id), before);
+
+    await login(1);
+    await assert.rejects(mark(1, true), /muaf/);
+    await login(6);
+    await assert.rejects(mark(6, true), /asil kadroda/);
+    await login(4);
+    assert.equal((await scalar("select rpc_cancel_registration($1)", id)).promoted_user_id, users[6]);
+    await assert.rejects(mark(4, true), /asil kadroda/);
+    await login(6);
+    assert.equal((await mark(6, true)).fee_paid, true);
+    await login(0);
+    await db.query("update matches set status='cancelled' where id=$1 and group_id=$2", [id, group]);
+    await login(3);
+    await assert.rejects(mark(3, true), /saha hesabı kapalı/);
+    // A completed match still accepts reports from its original lineup.
+    assert.equal((await scalar("select rpc_toggle_fee_paid($1,$2,true)", match, members[3])).fee_self_reported, true);
+    await login(0);
+    await db.query("update groups set settings=settings #- '{feature_toggles,fee_ledger}' where id=$1", [group]);
+  });
 
   await t.test("P0 slot_type switch promotes compatible waitlist & capacity trigger blocks overflow", async () => {
     await login(0);
@@ -789,8 +860,10 @@ test("native match lifecycle with authenticated RLS policies", async (t) => {
     assert.equal(k.initial_ratings, null);
     assert.equal(Object.hasOwn(k, "goalkeeping"), false);
     const c = cards.find(c => c.member_id === owner.member_id);
+    // Only detailed ballots affect skills. Overall-only votes still count for match form.
     assert.equal(Number(c.overall), 8.4);
     assert.equal(Object.hasOwn(c.initial_ratings, "goalkeeping"), false);
+    assert.equal(c.initial_ratings.shooting, 10);
 
     // Entirely skipped ballot awards no MVP
     const id = await scalar("insert into matches(group_id,title,kickoff_at,status,voting_closes_at) values ($1,'Pazar',now()+interval '45 days','completed',now()+interval '1 day') returning id", group);

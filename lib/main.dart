@@ -18,8 +18,7 @@ import 'matches/matches.dart';
 import 'people/people.dart';
 import 'settings.dart';
 
-const backend = String.fromEnvironment('SUPABASE_URL');
-const publicKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+import 'recovery.dart';
 
 class SessionStore extends LocalStorage {
   final storage = const FlutterSecureStorage();
@@ -82,6 +81,8 @@ Future<void> main() async {
     );
     return;
   }
+  final recovery = kIsWeb ? Recovery.parse(Uri.base) : null;
+  if (recovery != null) replaceWebPath('/');
   final store = kIsWeb ? null : SessionStore();
   try {
     await Supabase.initialize(
@@ -105,7 +106,18 @@ Future<void> main() async {
       ),
     );
   }
-  runApp(Abonman(await SharedPreferences.getInstance()));
+  final app = Abonman(await SharedPreferences.getInstance());
+  if (recovery == null) {
+    runApp(app);
+  } else {
+    runApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: abonmanTheme(Brightness.dark),
+        home: RecoveryPage(recovery, () => runApp(app)),
+      ),
+    );
+  }
 }
 
 class Abonman extends StatefulWidget {
@@ -443,7 +455,17 @@ class _AbonmanState extends State<Abonman> {
       }
       if (rate != true) return;
       try {
-        final submitted = await openMatchBallot(ctx, game, game['member_id']);
+        // A reminder can be for a different group than the one on screen.
+        final membership = memberships.firstWhere(
+          (m) => m['group_id'] == game['group_id'],
+        );
+        final settings = membership['groups']['settings'];
+        final submitted = await openMatchBallot(
+          ctx,
+          game,
+          game['member_id'],
+          assistsEnabled: settings?['feature_toggles']?['assists'] != false,
+        );
         if (submitted) {
           unawaited(widget.prefs.setString(key, game['id']));
         }
